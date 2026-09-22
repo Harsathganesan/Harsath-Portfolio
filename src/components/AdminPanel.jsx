@@ -34,6 +34,7 @@ const AdminPanel = ({ data, onUpdate }) => {
     name: data?.profile?.name || '',
     role: data?.profile?.role || '',
     tagline: data?.profile?.tagline || '',
+    bio: data?.about?.bio || '',
     photo: data?.profile?.photo || '/harsath_photo.png',
     resumeUrl: data?.profile?.resumeUrl || '/G.Harsath Resume.pdf',
     socials: {
@@ -52,6 +53,7 @@ const AdminPanel = ({ data, onUpdate }) => {
         name: data.profile.name || '',
         role: data.profile.role || '',
         tagline: data.profile.tagline || '',
+        bio: data.about?.bio || '',
         photo: data.profile.photo || '/harsath_photo.png',
         resumeUrl: data.profile.resumeUrl || '/G.Harsath Resume.pdf',
         socials: {
@@ -237,8 +239,10 @@ const AdminPanel = ({ data, onUpdate }) => {
       return trimmed;
     };
 
+    const { bio, ...profileDataOnly } = profileForm;
+
     const cleanedProfile = {
-      ...profileForm,
+      ...profileDataOnly,
       socials: {
         ...(profileForm.socials || {}),
         github: formatSocialUrl(profileForm.socials?.github),
@@ -249,7 +253,14 @@ const AdminPanel = ({ data, onUpdate }) => {
       }
     };
 
-    const updated = { ...data, profile: cleanedProfile };
+    const updated = {
+      ...data,
+      profile: cleanedProfile,
+      about: {
+        ...(data.about || {}),
+        bio: bio || ''
+      }
+    };
     await savePortfolioData(updated);
     onUpdate(updated);
     triggerSuccessAlert('Profile details updated successfully!');
@@ -502,6 +513,16 @@ const AdminPanel = ({ data, onUpdate }) => {
     }
   };
 
+  // Handle Forgot Passcode (Reset to default admin123)
+  const handleForgotPasscode = () => {
+    if (window.confirm('Reset admin passcode back to default ("admin123")?')) {
+      localStorage.removeItem('admin_passcode');
+      setPasscode('admin123');
+      setLoginError('');
+      alert('Admin passcode has been reset to default: admin123');
+    }
+  };
+
   if (!isAuthenticated) {
     return (
       <div className="admin-login-overlay container">
@@ -522,7 +543,7 @@ const AdminPanel = ({ data, onUpdate }) => {
                 value={passcode} 
                 onChange={(e) => setPasscode(e.target.value)} 
                 className="form-input" 
-                placeholder="Enter admin passcode"
+                placeholder="Enter admin passcode (Default: admin123)"
                 required
               />
             </div>
@@ -535,6 +556,23 @@ const AdminPanel = ({ data, onUpdate }) => {
 
             <button type="submit" className="btn btn-primary" style={{ justifyContent: 'center' }}>
               Unlock Console
+            </button>
+
+            <button 
+              type="button" 
+              onClick={handleForgotPasscode}
+              style={{
+                background: 'none',
+                border: 'none',
+                color: 'var(--accent-primary)',
+                fontSize: '0.82rem',
+                cursor: 'pointer',
+                marginTop: '0.25rem',
+                textDecoration: 'underline',
+                opacity: 0.85
+              }}
+            >
+              🔑 Forgot Passcode? Reset to default (admin123)
             </button>
           </form>
         </div>
@@ -768,7 +806,7 @@ const AdminPanel = ({ data, onUpdate }) => {
               </div>
 
               {/* Middle Grid: Featured Projects & Quick Actions */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 0.8fr', gap: '1.5rem' }}>
+              <div className="admin-dashboard-middle-grid">
                 {/* Recent Projects List */}
                 <div className="glass-card" style={{ padding: '1.5rem', borderRadius: '16px' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
@@ -840,6 +878,18 @@ const AdminPanel = ({ data, onUpdate }) => {
               <div className="form-group">
                 <label className="form-label">Tagline Summary</label>
                 <input type="text" name="tagline" value={profileForm.tagline} onChange={handleProfileChange} className="form-input" required />
+              </div>
+
+              <div className="form-group">
+                <label className="form-label">About Me / Bio Summary</label>
+                <textarea 
+                  name="bio" 
+                  value={profileForm.bio} 
+                  onChange={handleProfileChange} 
+                  className="form-textarea" 
+                  rows={3}
+                  placeholder="Enter your brief biography..."
+                />
               </div>
 
               <div className="admin-fields-row">

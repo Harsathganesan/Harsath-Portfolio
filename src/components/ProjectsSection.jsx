@@ -24,11 +24,11 @@ const ProjectsSection = ({ projects = [] }) => {
         <h2 className="section-title" style={{ margin: 0 }}>My Projects</h2>
         {selectedProject && (
           <button 
-            className="btn btn-secondary desktop-back-btn"
+            className="btn btn-secondary project-detail-close-btn"
             onClick={() => setSelectedProject(null)}
             style={{ position: 'absolute', right: 0, padding: '0.5rem 1rem', borderRadius: '8px', fontSize: '0.88rem' }}
           >
-            <X size={16} /> Cancel
+            <X size={16} /> Close
           </button>
         )}
       </div>

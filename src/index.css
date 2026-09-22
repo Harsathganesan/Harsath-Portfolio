@@ -1838,6 +1838,19 @@ button, input, textarea, select {
   margin: 0;
 }
 
+.awards-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+  width: 100%;
+}
+
+.admin-dashboard-middle-grid {
+  display: grid;
+  grid-template-columns: 1.2fr 0.8fr;
+  gap: 1.5rem;
+}
+
 .admin-fields-grid {
   display: grid;
   grid-template-columns: 1fr;
@@ -2088,6 +2101,11 @@ button, input, textarea, select {
     grid-template-columns: repeat(2, 1fr);
   }
 
+  .admin-dashboard-middle-grid {
+    grid-template-columns: 1fr;
+    gap: 1.25rem;
+  }
+
   .admin-fullscreen-layout {
     flex-direction: column;
     overflow-y: auto;
@@ -2112,6 +2130,7 @@ button, input, textarea, select {
     padding-bottom: 0.5rem;
     -ms-overflow-style: none;
     scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
   }
 
   .admin-full-sidebar > div:nth-child(2)::-webkit-scrollbar {
@@ -2122,6 +2141,7 @@ button, input, textarea, select {
     white-space: nowrap;
     padding: 0.65rem 1rem;
     font-size: 0.88rem;
+    flex-shrink: 0;
   }
 
   .admin-full-main {
@@ -2129,14 +2149,14 @@ button, input, textarea, select {
   }
 
   .admin-top-bar {
-    padding: 1rem 1.25rem;
+    padding: 1rem;
     flex-direction: column;
     gap: 0.75rem;
     align-items: stretch;
   }
 
   .admin-workstation-content {
-    padding: 1.25rem 1rem;
+    padding: 1.25rem 0.85rem;
   }
 }
 
@@ -2535,8 +2555,13 @@ button, input, textarea, select {
     height: 160px;
   }
 
-  .awards-grid {
+  .skills-grid {
     grid-template-columns: 1fr;
+    gap: 1.25rem;
+  }
+
+  .awards-grid {
+    gap: 1.25rem;
   }
 
   .admin-modal-card {

@@ -162,6 +162,12 @@ export const fetchPortfolioFromDB = async (retries = 2) => {
       if (res.ok) {
         const data = await res.json();
         if (data && data.profile) {
+          if (!data.about) data.about = { education: [], experience: [], bio: '' };
+          if (!data.about.education) data.about.education = [];
+          if (!data.about.experience) data.about.experience = [];
+          if (!data.skills) data.skills = { frontend: [], backend: [], database: [], tools: [] };
+          if (!data.projects) data.projects = [];
+          if (!data.awards) data.awards = [];
           localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
           return data;
         }
@@ -190,7 +196,10 @@ export const savePortfolioToDB = async (data) => {
     });
     if (res.ok) {
       const saved = await res.json();
-      return saved;
+      if (saved && saved.profile) {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(saved));
+        return saved;
+      }
     }
   } catch (error) {
     console.warn('Could not sync save to MongoDB API server, saved to local cache.');
