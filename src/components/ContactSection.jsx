@@ -44,9 +44,10 @@ const ContactSection = ({ profile }) => {
       // Save contact message to MongoDB Atlas Backend API
       await sendContactMessage(formData);
 
-      // Build WhatsApp pre-filled message URL
-      const whatsappNumber = "916382245266";
-      const messageText = `Hi Harsath,\n\n*Name:* ${formData.name}\n*Email:* ${formData.email}\n*Subject:* ${formData.subject}\n*Message:* ${formData.message}`;
+      // Build WhatsApp pre-filled message URL from profile phone
+      const rawPhone = profile.socials?.phone || "+91 6382245266";
+      const whatsappNumber = rawPhone.replace(/\D/g, '') || "916382245266";
+      const messageText = `Hi ${profile.name || 'Harsath'},\n\n*Name:* ${formData.name}\n*Email:* ${formData.email}\n*Subject:* ${formData.subject}\n*Message:* ${formData.message}`;
       const whatsappUrl = `https://wa.me/${whatsappNumber}?text=${encodeURIComponent(messageText)}`;
       
       // Open WhatsApp in a new tab
@@ -92,8 +93,12 @@ const ContactSection = ({ profile }) => {
               <div>
                 <div className="contact-label">Phone / WhatsApp</div>
                 <div className="contact-value">
-                  <a href="https://wa.me/916382245266" target="_blank" rel="noopener noreferrer">
-                    +91 6382245266
+                  <a
+                    href={`https://wa.me/${(profile.socials?.phone || "+91 6382245266").replace(/\D/g, '') || "916382245266"}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    {profile.socials?.phone || "+91 6382245266"}
                   </a>
                 </div>
               </div>
@@ -106,7 +111,7 @@ const ContactSection = ({ profile }) => {
               <div>
                 <div className="contact-label">Location</div>
                 <div className="contact-value">
-                  {profile.socials.location || "Pudukkottai, Tamil Nadu, India"}
+                  {profile.socials?.location || "Pudukkottai, Tamil Nadu, India"}
                 </div>
               </div>
             </div>

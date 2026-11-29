@@ -2,8 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { 
   User, GraduationCap, Briefcase, Code, FolderGit, Lock, Save, Plus, Trash2, 
-  Edit3, RotateCcw, AlertCircle, PlusCircle, CheckCircle, ExternalLink, Upload, Trophy,
-  Activity, Wifi, RefreshCw, Database, LayoutDashboard, BarChart3, TrendingUp, Zap, Inbox, Mail, MessageSquare, Key
+  Edit3, RotateCcw, AlertCircle, PlusCircle, CheckCircle, ExternalLink, Upload, Trophy, BadgeCheck, FileText, Download,
+  Activity, Wifi, RefreshCw, Database, LayoutDashboard, BarChart3, TrendingUp, Zap, Inbox, Mail, MessageSquare, Key, Menu, X
 } from 'lucide-react';
 import { savePortfolioData, savePortfolioToDB, resetPortfolioData, checkBackendConnection, fetchContactMessages, deleteContactMessage } from '../data/db';
 
@@ -13,7 +13,18 @@ const AdminPanel = ({ data, onUpdate }) => {
   const [passcode, setPasscode] = useState('');
   const [loginError, setLoginError] = useState('');
   const [activeTab, setActiveTab] = useState('overview');
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [savedSuccess, setSavedSuccess] = useState('');
+  const [errorAlert, setErrorAlert] = useState('');
+  const [isSaving, setIsSaving] = useState(false);
+
+  const selectTab = (tab) => {
+    setActiveTab(tab);
+    setMobileSidebarOpen(false);
+    if (tab === 'messages') {
+      loadMessages();
+    }
+  };
 
   // Passcode update state
   const [passwordForm, setPasswordForm] = useState({
@@ -37,6 +48,7 @@ const AdminPanel = ({ data, onUpdate }) => {
     bio: data?.about?.bio || '',
     photo: data?.profile?.photo || '/harsath_photo.png',
     resumeUrl: data?.profile?.resumeUrl || '/G.Harsath Resume.pdf',
+    resumeFileName: data?.profile?.resumeFileName || 'G.Harsath Resume.pdf',
     socials: {
       github: data?.profile?.socials?.github || '',
       linkedin: data?.profile?.socials?.linkedin || '',
@@ -56,6 +68,7 @@ const AdminPanel = ({ data, onUpdate }) => {
         bio: data.about?.bio || '',
         photo: data.profile.photo || '/harsath_photo.png',
         resumeUrl: data.profile.resumeUrl || '/G.Harsath Resume.pdf',
+        resumeFileName: data.profile.resumeFileName || 'G.Harsath Resume.pdf',
         socials: {
           github: data.profile.socials?.github || '',
           linkedin: data.profile.socials?.linkedin || '',
@@ -67,8 +80,8 @@ const AdminPanel = ({ data, onUpdate }) => {
       if (data.skills) setSkillsForm(data.skills);
     }
   }, [data]);
-  const [skillsForm, setSkillsForm] = useState(data.skills || { frontend: [], backend: [], database: [], tools: [] });
-  const [newSkillText, setNewSkillText] = useState({ frontend: '', backend: '', database: '', tools: '' });
+  const [skillsForm, setSkillsForm] = useState(data.skills || { frontend: [], backend: [], database: [], automation: [], tools: [], aiTools: [] });
+  const [newSkillText, setNewSkillText] = useState({ frontend: '', backend: '', database: '', automation: '', tools: '', aiTools: '' });
   
   // Modal states for CRUD operations
   const [showEduModal, setShowEduModal] = useState(false);
@@ -86,6 +99,10 @@ const AdminPanel = ({ data, onUpdate }) => {
   const [showAwardModal, setShowAwardModal] = useState(false);
   const [awardEditItem, setAwardEditItem] = useState(null);
   const [awardForm, setAwardForm] = useState({ title: '', issuer: '', date: '', description: '' });
+
+  const [showCertModal, setShowCertModal] = useState(false);
+  const [certEditItem, setCertEditItem] = useState(null);
+  const [certForm, setCertForm] = useState({ title: '', date: '', issuer: '', image: '' });
 
   // Messages state
   const [messages, setMessages] = useState([]);
@@ -161,8 +178,63 @@ const AdminPanel = ({ data, onUpdate }) => {
   };
 
   const triggerSuccessAlert = (msg) => {
+    setErrorAlert('');
     setSavedSuccess(msg);
-    setTimeout(() => setSavedSuccess(''), 3000);
+    setTimeout(() => setSavedSuccess(''), 3500);
+  };
+
+  const triggerErrorAlert = (msg) => {
+    setSavedSuccess('');
+    setErrorAlert(msg);
+    setTimeout(() => setErrorAlert(''), 4000);
+  };
+
+  const handleSaveAllToDB = async () => {
+    setIsSaving(true);
+    try {
+      const { bio, ...profileDataOnly } = profileForm;
+      const fullPayload = {
+        ...data,
+        profile: {
+          ...(data.profile || {}),
+          ...profileDataOnly,
+          socials: {
+            ...(data.profile?.socials || {}),
+            ...(profileForm.socials || {}),
+          },
+        },
+        about: {
+          ...(data.about || {}),
+          bio: bio ?? data.about?.bio ?? '',
+          education: data.about?.education || [],
+          experience: data.about?.experience || [],
+        },
+        skills: {
+          frontend: skillsForm.frontend || [],
+          backend: skillsForm.backend || [],
+          database: skillsForm.database || [],
+          automation: skillsForm.automation || [],
+          tools: skillsForm.tools || [],
+          aiTools: skillsForm.aiTools || [],
+        },
+        projects: data.projects || [],
+        certificates: data.certificates || [],
+        awards: data.awards || [],
+      };
+      const saved = await savePortfolioToDB(fullPayload);
+      onUpdate(saved);
+      const health = await checkBackendConnection();
+      setDbHealth(health);
+      triggerSuccessAlert(
+        health?.status === 'online'
+          ? 'Saved to MongoDB Atlas & Live Site!'
+          : 'Saved to Local DB & Live Site!'
+      );
+    } catch (err) {
+      triggerErrorAlert('Save failed: ' + (err?.message || 'Unknown error'));
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   // Profile management
@@ -200,13 +272,30 @@ const AdminPanel = ({ data, onUpdate }) => {
   const handleResumeFileUpload = (e) => {
     const file = e.target.files[0];
     if (file) {
-      if (file.size > 2 * 1024 * 1024) {
-        alert("PDF is too large! Please choose a file smaller than 2MB.");
+      if (file.size > 5 * 1024 * 1024) {
+        alert("PDF is too large! Please choose a file smaller than 5MB.");
         return;
       }
       const reader = new FileReader();
-      reader.onloadend = () => {
-        setProfileForm(prev => ({ ...prev, resumeUrl: reader.result }));
+      reader.onloadend = async () => {
+        const nextResumeUrl = reader.result;
+        const nextFileName = file.name;
+        setProfileForm(prev => ({
+          ...prev,
+          resumeUrl: nextResumeUrl,
+          resumeFileName: nextFileName
+        }));
+        const updated = {
+          ...data,
+          profile: {
+            ...(data.profile || {}),
+            resumeUrl: nextResumeUrl,
+            resumeFileName: nextFileName
+          }
+        };
+        const saved = await savePortfolioToDB(updated);
+        onUpdate(saved);
+        triggerSuccessAlert(`Resume "${nextFileName}" uploaded & saved to DB!`);
       };
       reader.readAsDataURL(file);
     }
@@ -261,9 +350,9 @@ const AdminPanel = ({ data, onUpdate }) => {
         bio: bio || ''
       }
     };
-    await savePortfolioData(updated);
-    onUpdate(updated);
-    triggerSuccessAlert('Profile details updated successfully!');
+    const saved = await savePortfolioData(updated);
+    onUpdate(saved);
+    triggerSuccessAlert('Profile details updated & saved to DB!');
   };
 
   // Education management
@@ -281,9 +370,10 @@ const AdminPanel = ({ data, onUpdate }) => {
   const handleSaveEdu = async (e) => {
     e.preventDefault();
     const currentEdu = data.about?.education || [];
+    const editId = eduEditItem?.id || eduEditItem?._id;
     let updatedEdu;
     if (eduEditItem) {
-      updatedEdu = currentEdu.map(item => item.id === eduEditItem.id ? { ...eduForm } : item);
+      updatedEdu = currentEdu.map(item => (item.id || item._id) === editId ? { ...eduForm, id: editId } : item);
     } else {
       const newItem = { ...eduForm, id: `edu-${Date.now()}` };
       updatedEdu = [...currentEdu, newItem];
@@ -293,23 +383,23 @@ const AdminPanel = ({ data, onUpdate }) => {
       ...data,
       about: { ...(data.about || {}), education: updatedEdu }
     };
-    onUpdate(updated);
-    await savePortfolioToDB(updated);
+    const saved = await savePortfolioToDB(updated);
+    onUpdate(saved);
     setShowEduModal(false);
-    triggerSuccessAlert(eduEditItem ? 'Education item updated!' : 'Education item added!');
+    triggerSuccessAlert(eduEditItem ? 'Education item updated in DB!' : 'Education item added to DB!');
   };
 
   const handleDeleteEdu = async (id) => {
     if (window.confirm('Are you sure you want to delete this education record?')) {
       const currentEdu = data.about?.education || [];
-      const updatedEdu = currentEdu.filter(item => item.id !== id);
+      const updatedEdu = currentEdu.filter(item => (item.id || item._id) !== id);
       const updated = {
         ...data,
         about: { ...(data.about || {}), education: updatedEdu }
       };
-      onUpdate(updated);
-      await savePortfolioToDB(updated);
-      triggerSuccessAlert('Education item deleted.');
+      const saved = await savePortfolioToDB(updated);
+      onUpdate(saved);
+      triggerSuccessAlert('Education item deleted from DB.');
     }
   };
 
@@ -328,9 +418,10 @@ const AdminPanel = ({ data, onUpdate }) => {
   const handleSaveExp = async (e) => {
     e.preventDefault();
     const currentExp = data.about?.experience || [];
+    const editId = expEditItem?.id || expEditItem?._id;
     let updatedExp;
     if (expEditItem) {
-      updatedExp = currentExp.map(item => item.id === expEditItem.id ? { ...expForm } : item);
+      updatedExp = currentExp.map(item => (item.id || item._id) === editId ? { ...expForm, id: editId } : item);
     } else {
       const newItem = { ...expForm, id: `exp-${Date.now()}` };
       updatedExp = [...currentExp, newItem];
@@ -340,23 +431,23 @@ const AdminPanel = ({ data, onUpdate }) => {
       ...data,
       about: { ...(data.about || {}), experience: updatedExp }
     };
-    onUpdate(updated);
-    await savePortfolioToDB(updated);
+    const saved = await savePortfolioToDB(updated);
+    onUpdate(saved);
     setShowExpModal(false);
-    triggerSuccessAlert(expEditItem ? 'Experience item updated!' : 'Experience item added!');
+    triggerSuccessAlert(expEditItem ? 'Experience item updated in DB!' : 'Experience item added to DB!');
   };
 
   const handleDeleteExp = async (id) => {
     if (window.confirm('Are you sure you want to delete this experience record?')) {
       const currentExp = data.about?.experience || [];
-      const updatedExp = currentExp.filter(item => item.id !== id);
+      const updatedExp = currentExp.filter(item => (item.id || item._id) !== id);
       const updated = {
         ...data,
         about: { ...(data.about || {}), experience: updatedExp }
       };
-      onUpdate(updated);
-      await savePortfolioToDB(updated);
-      triggerSuccessAlert('Experience item deleted.');
+      const saved = await savePortfolioToDB(updated);
+      onUpdate(saved);
+      triggerSuccessAlert('Experience item deleted from DB.');
     }
   };
 
@@ -379,8 +470,8 @@ const AdminPanel = ({ data, onUpdate }) => {
     setNewSkillText(prev => ({ ...prev, [category]: '' }));
 
     const updated = { ...data, skills: updatedSkills };
-    await savePortfolioData(updated);
-    onUpdate(updated);
+    const saved = await savePortfolioData(updated);
+    onUpdate(saved);
     triggerSuccessAlert(`Added "${text}" tag!`);
   };
 
@@ -393,8 +484,8 @@ const AdminPanel = ({ data, onUpdate }) => {
     setSkillsForm(updatedSkills);
 
     const updated = { ...data, skills: updatedSkills };
-    await savePortfolioData(updated);
-    onUpdate(updated);
+    const saved = await savePortfolioData(updated);
+    onUpdate(saved);
     triggerSuccessAlert('Skill tag removed.');
   };
 
@@ -415,7 +506,7 @@ const AdminPanel = ({ data, onUpdate }) => {
 
   const handleSaveProj = async (e) => {
     e.preventDefault();
-    let updatedProj = [...data.projects];
+    let updatedProj = [...(data.projects || [])];
     const parsedTags = projForm.tagsInput.split(',').map(tag => tag.trim()).filter(tag => tag !== '');
 
     const finalProjItem = {
@@ -428,7 +519,8 @@ const AdminPanel = ({ data, onUpdate }) => {
     };
 
     if (projEditItem) {
-      updatedProj = updatedProj.map(item => item.id === projEditItem.id ? { ...finalProjItem, id: projEditItem.id } : item);
+      const editId = projEditItem.id || projEditItem._id;
+      updatedProj = updatedProj.map(item => (item.id || item._id) === editId ? { ...finalProjItem, id: editId } : item);
     } else {
       const newItem = { ...finalProjItem, id: `proj-${Date.now()}` };
       updatedProj.push(newItem);
@@ -438,22 +530,22 @@ const AdminPanel = ({ data, onUpdate }) => {
       ...data,
       projects: updatedProj
     };
-    await savePortfolioData(updated);
-    onUpdate(updated);
+    const saved = await savePortfolioData(updated);
+    onUpdate(saved);
     setShowProjModal(false);
-    triggerSuccessAlert(projEditItem ? 'Project details updated!' : 'New project added successfully!');
+    triggerSuccessAlert(projEditItem ? 'Project details updated in DB!' : 'New project added to DB!');
   };
 
   const handleDeleteProj = async (id) => {
     if (window.confirm('Are you sure you want to delete this project?')) {
-      const updatedProj = data.projects.filter(item => item.id !== id);
+      const updatedProj = (data.projects || []).filter(item => (item.id || item._id) !== id);
       const updated = {
         ...data,
         projects: updatedProj
       };
-      await savePortfolioData(updated);
-      onUpdate(updated);
-      triggerSuccessAlert('Project removed successfully.');
+      const saved = await savePortfolioData(updated);
+      onUpdate(saved);
+      triggerSuccessAlert('Project removed from DB.');
     }
   };
 
@@ -473,7 +565,8 @@ const AdminPanel = ({ data, onUpdate }) => {
     e.preventDefault();
     let updatedAward = data.awards ? [...data.awards] : [];
     if (awardEditItem) {
-      updatedAward = updatedAward.map(item => item.id === awardEditItem.id ? { ...awardForm } : item);
+      const editId = awardEditItem.id || awardEditItem._id;
+      updatedAward = updatedAward.map(item => (item.id || item._id) === editId ? { ...awardForm, id: editId } : item);
     } else {
       const newItem = { ...awardForm, id: `award-${Date.now()}` };
       updatedAward.push(newItem);
@@ -483,22 +576,88 @@ const AdminPanel = ({ data, onUpdate }) => {
       ...data,
       awards: updatedAward
     };
-    await savePortfolioData(updated);
-    onUpdate(updated);
+    const saved = await savePortfolioData(updated);
+    onUpdate(saved);
     setShowAwardModal(false);
-    triggerSuccessAlert(awardEditItem ? 'Award entry updated!' : 'Award entry added successfully!');
+    triggerSuccessAlert(awardEditItem ? 'Award entry updated in DB!' : 'Award entry added to DB!');
   };
 
   const handleDeleteAward = async (id) => {
     if (window.confirm('Are you sure you want to delete this award record?')) {
-      const updatedAward = data.awards.filter(item => item.id !== id);
+      const updatedAward = (data.awards || []).filter(item => (item.id || item._id) !== id);
       const updated = {
         ...data,
         awards: updatedAward
       };
-      await savePortfolioData(updated);
-      onUpdate(updated);
-      triggerSuccessAlert('Award entry deleted.');
+      const saved = await savePortfolioData(updated);
+      onUpdate(saved);
+      triggerSuccessAlert('Award entry deleted from DB.');
+    }
+  };
+
+  // Certificates management
+  const openCertModal = (item = null) => {
+    if (item) {
+      setCertEditItem(item);
+      setCertForm({
+        title: item.title || '',
+        date: item.date || '',
+        issuer: item.issuer || '',
+        image: item.image || ''
+      });
+    } else {
+      setCertEditItem(null);
+      setCertForm({ title: '', date: '', issuer: '', image: '' });
+    }
+    setShowCertModal(true);
+  };
+
+  const handleCertImageUpload = (e) => {
+    const file = e.target.files[0];
+    if (file) {
+      if (file.size > 1024 * 1024) {
+        alert("Image is too large! Please choose an image smaller than 1MB.");
+        return;
+      }
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        setCertForm(prev => ({ ...prev, image: reader.result }));
+      };
+      reader.readAsDataURL(file);
+    }
+  };
+
+  const handleSaveCert = async (e) => {
+    e.preventDefault();
+    let updatedCerts = data.certificates ? [...data.certificates] : [];
+    if (certEditItem) {
+      const editId = certEditItem.id || certEditItem._id;
+      updatedCerts = updatedCerts.map(item => (item.id || item._id) === editId ? { ...certForm, id: editId } : item);
+    } else {
+      const newItem = { ...certForm, id: `cert-${Date.now()}` };
+      updatedCerts.push(newItem);
+    }
+
+    const updated = {
+      ...data,
+      certificates: updatedCerts
+    };
+    const saved = await savePortfolioData(updated);
+    onUpdate(saved);
+    setShowCertModal(false);
+    triggerSuccessAlert(certEditItem ? 'Certificate updated in DB!' : 'Certificate added to DB!');
+  };
+
+  const handleDeleteCert = async (id) => {
+    if (window.confirm('Are you sure you want to delete this certificate?')) {
+      const updatedCerts = (data.certificates || []).filter(item => (item.id || item._id) !== id);
+      const updated = {
+        ...data,
+        certificates: updatedCerts
+      };
+      const saved = await savePortfolioData(updated);
+      onUpdate(saved);
+      triggerSuccessAlert('Certificate deleted from DB.');
     }
   };
 
@@ -506,7 +665,11 @@ const AdminPanel = ({ data, onUpdate }) => {
   const handleResetDb = async () => {
     if (window.confirm('CAUTION: This will erase all custom edits and reset the portfolio database back to default seed entries. Do you wish to proceed?')) {
       const seeded = await resetPortfolioData();
-      setProfileForm({ ...seeded.profile });
+      setProfileForm({
+        ...seeded.profile,
+        bio: seeded.about?.bio || '',
+        socials: { ...(seeded.profile?.socials || {}) }
+      });
       setSkillsForm({ ...seeded.skills });
       onUpdate(seeded);
       triggerSuccessAlert('Portfolio database was reset successfully!');
@@ -582,48 +745,71 @@ const AdminPanel = ({ data, onUpdate }) => {
 
   return (
     <div className="admin-fullscreen-layout">
+      {mobileSidebarOpen && (
+        <div
+          className="admin-mobile-backdrop"
+          onClick={() => setMobileSidebarOpen(false)}
+        />
+      )}
+
       {/* EXECUTIVE DASHBOARD SIDEBAR */}
-      <aside className="admin-full-sidebar">
+      <aside className={`admin-full-sidebar ${mobileSidebarOpen ? 'mobile-open' : ''}`}>
         {/* Brand Console Badge */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', paddingBottom: '1.25rem', borderBottom: '1px solid var(--border-glass)', marginBottom: '1.25rem' }}>
-          <div style={{ width: '42px', height: '42px', borderRadius: '12px', background: 'linear-gradient(135deg, #0284c7 0%, #6366f1 100%)', display: 'flex', justifyContent: 'center', alignItems: 'center', color: 'white', fontWeight: 'bold' }}>
-            <LayoutDashboard size={22} />
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.75rem', paddingBottom: '1.25rem', borderBottom: '1px solid var(--border-glass)', marginBottom: '1.25rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+            <div style={{ width: '42px', height: '42px', borderRadius: '12px', background: 'linear-gradient(135deg, var(--accent-primary) 0%, var(--accent-secondary) 100%)', display: 'flex', justifyContent: 'center', alignItems: 'center', color: '#09090b', fontWeight: 'bold' }}>
+              <LayoutDashboard size={22} />
+            </div>
+            <div>
+              <h3 style={{ margin: 0, fontSize: '1.05rem', color: 'var(--text-primary)', fontWeight: 700 }}>Harsath Console</h3>
+              <span style={{ fontSize: '0.75rem', color: 'var(--accent-emerald)', display: 'flex', alignItems: 'center', gap: '0.3rem', marginTop: '0.1rem' }}>
+                <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#10b981', display: 'inline-block' }}></span> Admin Executive
+              </span>
+            </div>
           </div>
-          <div>
-            <h3 style={{ margin: 0, fontSize: '1.05rem', color: 'var(--text-primary)', fontWeight: 700 }}>Harsath Console</h3>
-            <span style={{ fontSize: '0.75rem', color: 'var(--accent-emerald)', display: 'flex', alignItems: 'center', gap: '0.3rem', marginTop: '0.1rem' }}>
-              <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#10b981', display: 'inline-block' }}></span> Admin Executive
-            </span>
-          </div>
+          <button
+            type="button"
+            className="admin-mobile-close-btn"
+            onClick={() => setMobileSidebarOpen(false)}
+            aria-label="Close sidebar"
+          >
+            <X size={18} />
+          </button>
         </div>
 
         {/* Navigation Tab Links */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem', flexGrow: 1 }}>
-          <button className={`admin-sidebar-btn ${activeTab === 'overview' ? 'active' : ''}`} onClick={() => setActiveTab('overview')}>
+        <div className="admin-sidebar-nav">
+          <button className={`admin-sidebar-btn ${activeTab === 'overview' ? 'active' : ''}`} onClick={() => selectTab('overview')}>
             <LayoutDashboard size={18} /> Dashboard Overview
           </button>
-          <button className={`admin-sidebar-btn ${activeTab === 'profile' ? 'active' : ''}`} onClick={() => setActiveTab('profile')}>
+          <button className={`admin-sidebar-btn ${activeTab === 'profile' ? 'active' : ''}`} onClick={() => selectTab('profile')}>
             <User size={18} /> Profile Info
           </button>
-          <button className={`admin-sidebar-btn ${activeTab === 'education' ? 'active' : ''}`} onClick={() => setActiveTab('education')}>
+          <button className={`admin-sidebar-btn ${activeTab === 'resume' ? 'active' : ''}`} onClick={() => selectTab('resume')}>
+            <FileText size={18} /> Resume PDF
+          </button>
+          <button className={`admin-sidebar-btn ${activeTab === 'education' ? 'active' : ''}`} onClick={() => selectTab('education')}>
             <GraduationCap size={18} /> Education
           </button>
-          <button className={`admin-sidebar-btn ${activeTab === 'experience' ? 'active' : ''}`} onClick={() => setActiveTab('experience')}>
+          <button className={`admin-sidebar-btn ${activeTab === 'experience' ? 'active' : ''}`} onClick={() => selectTab('experience')}>
             <Briefcase size={18} /> Experience
           </button>
-          <button className={`admin-sidebar-btn ${activeTab === 'skills' ? 'active' : ''}`} onClick={() => setActiveTab('skills')}>
+          <button className={`admin-sidebar-btn ${activeTab === 'skills' ? 'active' : ''}`} onClick={() => selectTab('skills')}>
             <Code size={18} /> Skills Badge
           </button>
-          <button className={`admin-sidebar-btn ${activeTab === 'projects' ? 'active' : ''}`} onClick={() => setActiveTab('projects')}>
+          <button className={`admin-sidebar-btn ${activeTab === 'projects' ? 'active' : ''}`} onClick={() => selectTab('projects')}>
             <FolderGit size={18} /> Projects
           </button>
-          <button className={`admin-sidebar-btn ${activeTab === 'awards' ? 'active' : ''}`} onClick={() => setActiveTab('awards')}>
+          <button className={`admin-sidebar-btn ${activeTab === 'certificates' ? 'active' : ''}`} onClick={() => selectTab('certificates')}>
+            <BadgeCheck size={18} /> Certificates
+          </button>
+          <button className={`admin-sidebar-btn ${activeTab === 'awards' ? 'active' : ''}`} onClick={() => selectTab('awards')}>
             <Trophy size={18} /> Awards
           </button>
-          <button className={`admin-sidebar-btn ${activeTab === 'messages' ? 'active' : ''}`} onClick={() => { setActiveTab('messages'); loadMessages(); }}>
-            <Inbox size={18} /> Messages Inbox {messages.length > 0 && <span style={{ background: 'var(--accent-primary)', color: 'white', fontSize: '0.7rem', padding: '0.1rem 0.45rem', borderRadius: '10px', marginLeft: 'auto' }}>{messages.length}</span>}
+          <button className={`admin-sidebar-btn ${activeTab === 'messages' ? 'active' : ''}`} onClick={() => selectTab('messages')}>
+            <Inbox size={18} /> Messages Inbox {messages.length > 0 && <span style={{ background: 'var(--accent-primary)', color: '#09090b', fontWeight: 700, fontSize: '0.7rem', padding: '0.1rem 0.45rem', borderRadius: '10px', marginLeft: 'auto' }}>{messages.length}</span>}
           </button>
-          <button className={`admin-sidebar-btn ${activeTab === 'security' ? 'active' : ''}`} onClick={() => setActiveTab('security')}>
+          <button className={`admin-sidebar-btn ${activeTab === 'security' ? 'active' : ''}`} onClick={() => selectTab('security')}>
             <Key size={18} /> Change Password
           </button>
         </div>
@@ -633,9 +819,9 @@ const AdminPanel = ({ data, onUpdate }) => {
           <button 
             type="button" 
             className="admin-sidebar-btn" 
-            onClick={handleCheckConnection} 
+            onClick={() => { setMobileSidebarOpen(false); handleCheckConnection(); }} 
             disabled={isCheckingDb}
-            style={{ color: 'var(--accent-primary)', border: '1px solid rgba(2, 132, 199, 0.15)', background: 'rgba(2, 132, 199, 0.04)' }}
+            style={{ color: 'var(--accent-primary)', border: '1px solid rgba(245, 158, 11, 0.25)', background: 'rgba(245, 158, 11, 0.08)' }}
           >
             <Activity size={16} /> {isCheckingDb ? 'Pinging DB...' : 'Test Connection'}
           </button>
@@ -643,8 +829,8 @@ const AdminPanel = ({ data, onUpdate }) => {
           <button 
             type="button" 
             className="admin-sidebar-btn" 
-            onClick={handleResetDb} 
-            style={{ color: '#ef4444', border: '1px solid rgba(239, 68, 68, 0.15)', background: 'rgba(239, 68, 68, 0.02)' }}
+            onClick={() => { setMobileSidebarOpen(false); handleResetDb(); }} 
+            style={{ color: '#ef4444', border: '1px solid rgba(239, 68, 68, 0.2)', background: 'rgba(239, 68, 68, 0.06)' }}
           >
             <RotateCcw size={16} /> Reset Database
           </button>
@@ -655,14 +841,24 @@ const AdminPanel = ({ data, onUpdate }) => {
       <main className="admin-full-main">
         {/* Top Navigation & Status Bar */}
         <header className="admin-top-bar">
-          <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-            <h2 style={{ margin: 0, fontSize: '1.25rem', color: 'var(--text-primary)' }}>
+          <div className="admin-top-left">
+            <button
+              type="button"
+              className="admin-mobile-menu-btn"
+              onClick={() => setMobileSidebarOpen(true)}
+              aria-label="Open admin menu"
+            >
+              <Menu size={20} />
+            </button>
+            <h2 className="admin-top-title">
               {activeTab === 'overview' && 'Executive Overview'}
               {activeTab === 'profile' && 'Personal Identity & Profile'}
+              {activeTab === 'resume' && 'Resume PDF Manager'}
               {activeTab === 'education' && 'Education & Qualifications'}
               {activeTab === 'experience' && 'Work Experience Timeline'}
               {activeTab === 'skills' && 'Skills Directory'}
               {activeTab === 'projects' && 'Projects Portfolio'}
+              {activeTab === 'certificates' && 'Certificates & Credentials'}
               {activeTab === 'awards' && 'Honors & Achievements'}
               {activeTab === 'messages' && 'Contact Form Messages Inbox'}
               {activeTab === 'security' && 'Security & Passcode Settings'}
@@ -672,32 +868,36 @@ const AdminPanel = ({ data, onUpdate }) => {
               <span 
                 className="admin-badge-tag" 
                 style={{ 
-                  background: dbHealth.status === 'online' ? 'rgba(16, 185, 129, 0.12)' : 'rgba(239, 68, 68, 0.12)',
-                  borderColor: dbHealth.status === 'online' ? 'rgba(16, 185, 129, 0.3)' : 'rgba(239, 68, 68, 0.3)',
-                  color: dbHealth.status === 'online' ? '#10b981' : '#ef4444',
+                  background: dbHealth.status === 'online' ? 'rgba(16, 185, 129, 0.12)' : dbHealth.status === 'local' ? 'rgba(245, 158, 11, 0.12)' : 'rgba(239, 68, 68, 0.12)',
+                  borderColor: dbHealth.status === 'online' ? 'rgba(16, 185, 129, 0.3)' : dbHealth.status === 'local' ? 'rgba(245, 158, 11, 0.3)' : 'rgba(239, 68, 68, 0.3)',
+                  color: dbHealth.status === 'online' ? '#10b981' : dbHealth.status === 'local' ? '#d97706' : '#ef4444',
                   fontSize: '0.82rem',
                   padding: '0.35rem 0.85rem'
                 }}
               >
-                {dbHealth.status === 'online' ? '🟢 MongoDB Atlas Live' : '🔴 Offline Cache'} ({dbHealth.responseTime})
+                {dbHealth.status === 'online' ? '🟢 MongoDB Atlas Live' : dbHealth.status === 'local' ? '🟡 Local Server Live' : '🔴 Offline Cache'} ({dbHealth.responseTime})
               </span>
             )}
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-            {savedSuccess && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', background: 'rgba(16, 185, 129, 0.1)', border: '1px solid rgba(16, 185, 129, 0.2)', padding: '0.5rem 1rem', borderRadius: '8px', color: 'var(--accent-emerald)', fontSize: '0.85rem' }}>
-                <CheckCircle size={15} /> {savedSuccess}
-              </div>
-            )}
+          <div className="admin-top-actions">
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={handleSaveAllToDB}
+              disabled={isSaving}
+              style={{ padding: '0.5rem 1rem', fontSize: '0.84rem' }}
+            >
+              <Save size={15} /> {isSaving ? 'Saving...' : 'Save to DB'}
+            </button>
 
             <button 
               type="button" 
               className="btn btn-secondary"
               onClick={() => navigate('/')}
-              style={{ padding: '0.55rem 1.1rem', fontSize: '0.88rem' }}
+              style={{ padding: '0.5rem 0.95rem', fontSize: '0.84rem' }}
             >
-              Exit Console ✖
+              Exit ✖
             </button>
           </div>
         </header>
@@ -742,14 +942,14 @@ const AdminPanel = ({ data, onUpdate }) => {
                 >
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', fontWeight: 500 }}>Skill Badges</span>
-                    <div style={{ width: '36px', height: '36px', borderRadius: '8px', background: 'rgba(99, 102, 241, 0.1)', color: '#6366f1', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                    <div style={{ width: '36px', height: '36px', borderRadius: '8px', background: 'rgba(249, 115, 22, 0.14)', color: 'var(--accent-secondary)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                       <Code size={20} />
                     </div>
                   </div>
                   <h3 style={{ fontSize: '1.8rem', margin: '0.75rem 0 0.25rem 0', color: 'var(--text-primary)' }}>
                     {Object.values(skillsForm).reduce((acc, curr) => acc + (Array.isArray(curr) ? curr.length : 0), 0)}
                   </h3>
-                  <span style={{ fontSize: '0.78rem', color: '#6366f1', fontWeight: 500 }}>Click to manage skills →</span>
+                  <span style={{ fontSize: '0.78rem', color: 'var(--accent-secondary)', fontWeight: 500 }}>Click to manage skills →</span>
                 </div>
 
                 {/* Stat 3: Education & Career */}
@@ -794,14 +994,14 @@ const AdminPanel = ({ data, onUpdate }) => {
                 >
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', fontWeight: 500 }}>Database Health</span>
-                    <div style={{ width: '36px', height: '36px', borderRadius: '8px', background: 'rgba(236, 72, 153, 0.1)', color: '#ec4899', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                    <div style={{ width: '36px', height: '36px', borderRadius: '8px', background: 'rgba(225, 29, 72, 0.14)', color: 'var(--accent-pink)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                       <Database size={20} />
                     </div>
                   </div>
                   <h3 style={{ fontSize: '1.25rem', margin: '0.75rem 0 0.25rem 0', color: dbHealth?.status === 'online' ? '#10b981' : '#f59e0b', fontWeight: 700 }}>
-                    {dbHealth?.status === 'online' ? 'MongoDB Atlas' : 'Local Cache'}
+                    {dbHealth?.status === 'online' ? 'MongoDB Atlas' : dbHealth?.status === 'local' ? 'Local JSON API' : 'Local Cache'}
                   </h3>
-                  <span style={{ fontSize: '0.78rem', color: '#ec4899', fontWeight: 500 }}>Click for health diagnostics →</span>
+                  <span style={{ fontSize: '0.78rem', color: 'var(--accent-pink)', fontWeight: 500 }}>Click for health diagnostics →</span>
                 </div>
               </div>
 
@@ -977,19 +1177,117 @@ const AdminPanel = ({ data, onUpdate }) => {
             </form>
           )}
 
+          {/* RESUME TAB */}
+          {activeTab === 'resume' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+              <div className="admin-section-header">
+                <h3>Resume PDF Manager</h3>
+                <button type="button" className="btn btn-primary btn-signout" onClick={handleSaveAllToDB} disabled={isSaving}>
+                  <Save size={15} /> {isSaving ? 'Saving...' : 'Save Resume to DB'}
+                </button>
+              </div>
+
+              <div style={{
+                background: 'var(--bg-glass)',
+                border: '1px dashed var(--border-glass-active)',
+                borderRadius: '16px',
+                padding: '2rem',
+                textAlign: 'center',
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                gap: '1rem'
+              }}>
+                <div style={{
+                  width: '56px',
+                  height: '56px',
+                  borderRadius: '14px',
+                  background: 'rgba(245, 158, 11, 0.14)',
+                  border: '1px solid rgba(245, 158, 11, 0.35)',
+                  color: 'var(--accent-primary)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center'
+                }}>
+                  <FileText size={28} />
+                </div>
+
+                <div>
+                  <h4 style={{ margin: 0, color: 'var(--text-primary)' }}>Upload Resume (PDF)</h4>
+                  <p style={{ margin: '0.35rem 0 0 0', fontSize: '0.88rem', color: 'var(--text-secondary)' }}>
+                    Uploaded PDF automatically saves to DB and downloads from the Home page &quot;Download Resume&quot; button.
+                  </p>
+                </div>
+
+                <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', justifyContent: 'center' }}>
+                  <input
+                    type="file"
+                    accept=".pdf,application/pdf"
+                    id="resume-tab-upload"
+                    onChange={handleResumeFileUpload}
+                    style={{ display: 'none' }}
+                  />
+                  <label htmlFor="resume-tab-upload" className="btn btn-primary" style={{ cursor: 'pointer', margin: 0 }}>
+                    <Upload size={16} /> Upload New Resume PDF
+                  </label>
+
+                  {profileForm.resumeUrl && (
+                    <a
+                      href={profileForm.resumeUrl}
+                      download={profileForm.resumeFileName || 'Resume.pdf'}
+                      className="btn btn-secondary"
+                    >
+                      <Download size={16} /> Test Download
+                    </a>
+                  )}
+                </div>
+              </div>
+
+              <div className="form-group">
+                <label className="form-label">Active Resume File / URL</label>
+                <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', flexWrap: 'wrap' }}>
+                  <input
+                    type="text"
+                    name="resumeFileName"
+                    value={profileForm.resumeFileName || ''}
+                    onChange={handleProfileChange}
+                    className="form-input"
+                    style={{ flex: '1 1 220px' }}
+                    placeholder="Download filename (e.g. G.Harsath_Resume.pdf)"
+                  />
+                  <input
+                    type="text"
+                    name="resumeUrl"
+                    value={profileForm.resumeUrl?.startsWith('data:') ? 'Uploaded PDF (Base64 stored in DB)' : (profileForm.resumeUrl || '')}
+                    onChange={handleProfileChange}
+                    className="form-input"
+                    style={{ flex: '2 1 320px' }}
+                    readOnly={profileForm.resumeUrl?.startsWith('data:')}
+                    placeholder="/G.Harsath Resume.pdf or https://..."
+                  />
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* EDUCATION TAB */}
           {activeTab === 'education' && (
             <div>
               <div className="admin-section-header">
                 <h3>Education Timeline</h3>
-                <button className="btn btn-primary btn-signout" onClick={() => openEduModal()}>
-                  <Plus size={16} /> Add Record
-                </button>
+                <div style={{ display: 'flex', gap: '0.65rem', flexWrap: 'wrap' }}>
+                  <button type="button" className="btn btn-secondary btn-signout" onClick={handleSaveAllToDB} disabled={isSaving}>
+                    <Save size={15} /> {isSaving ? 'Saving...' : 'Save'}
+                  </button>
+                  <button className="btn btn-primary btn-signout" onClick={() => openEduModal()}>
+                    <Plus size={16} /> Add Record
+                  </button>
+                </div>
               </div>
 
               <div className="admin-item-list">
-                {data.about.education && data.about.education.map(edu => (
-                  <div key={edu.id} className="admin-item-row">
+                {data.about?.education && data.about.education.map(edu => (
+                  <div key={edu.id || edu._id} className="admin-item-row">
                     <div className="admin-item-info">
                       <span className="admin-item-title">{edu.degree}</span>
                       <span className="admin-item-subtitle">{edu.institution} | {edu.period}</span>
@@ -997,7 +1295,7 @@ const AdminPanel = ({ data, onUpdate }) => {
                     </div>
                     <div className="admin-item-actions">
                       <button className="btn-icon-edit" onClick={() => openEduModal(edu)} title="Edit"><Edit3 size={16} /></button>
-                      <button className="btn-icon-danger" onClick={() => handleDeleteEdu(edu.id)} title="Delete"><Trash2 size={16} /></button>
+                      <button className="btn-icon-danger" onClick={() => handleDeleteEdu(edu.id || edu._id)} title="Delete"><Trash2 size={16} /></button>
                     </div>
                   </div>
                 ))}
@@ -1010,21 +1308,26 @@ const AdminPanel = ({ data, onUpdate }) => {
             <div>
               <div className="admin-section-header">
                 <h3>Work Experience</h3>
-                <button className="btn btn-primary btn-signout" onClick={() => openExpModal()}>
-                  <Plus size={16} /> Add Position
-                </button>
+                <div style={{ display: 'flex', gap: '0.65rem', flexWrap: 'wrap' }}>
+                  <button type="button" className="btn btn-secondary btn-signout" onClick={handleSaveAllToDB} disabled={isSaving}>
+                    <Save size={15} /> {isSaving ? 'Saving...' : 'Save'}
+                  </button>
+                  <button className="btn btn-primary btn-signout" onClick={() => openExpModal()}>
+                    <Plus size={16} /> Add Position
+                  </button>
+                </div>
               </div>
 
               <div className="admin-item-list">
-                {data.about.experience && data.about.experience.map(exp => (
-                  <div key={exp.id} className="admin-item-row">
+                {data.about?.experience && data.about.experience.map(exp => (
+                  <div key={exp.id || exp._id} className="admin-item-row">
                     <div className="admin-item-info">
                       <span className="admin-item-title">{exp.role}</span>
                       <span className="admin-item-subtitle">{exp.company} | {exp.period}</span>
                     </div>
                     <div className="admin-item-actions">
                       <button className="btn-icon-edit" onClick={() => openExpModal(exp)} title="Edit"><Edit3 size={16} /></button>
-                      <button className="btn-icon-danger" onClick={() => handleDeleteExp(exp.id)} title="Delete"><Trash2 size={16} /></button>
+                      <button className="btn-icon-danger" onClick={() => handleDeleteExp(exp.id || exp._id)} title="Delete"><Trash2 size={16} /></button>
                     </div>
                   </div>
                 ))}
@@ -1037,13 +1340,18 @@ const AdminPanel = ({ data, onUpdate }) => {
             <div style={{ display: 'flex', flexDirection: 'column', gap: '2rem' }}>
               <div className="admin-section-header" style={{ marginBottom: '0.5rem' }}>
                 <h3>Skills Directory</h3>
+                <button type="button" className="btn btn-primary btn-signout" onClick={handleSaveAllToDB} disabled={isSaving}>
+                  <Save size={15} /> {isSaving ? 'Saving...' : 'Save Skills'}
+                </button>
               </div>
 
               {[
-                { key: 'frontend', label: 'Frontend Skills' },
-                { key: 'backend', label: 'Backend Skills' },
-                { key: 'database', label: 'Database Skills' },
-                { key: 'tools', label: 'Ecosystem & Tools' }
+                { key: 'frontend', label: 'Front End' },
+                { key: 'backend', label: 'Back End' },
+                { key: 'database', label: 'Database' },
+                { key: 'automation', label: 'Automation' },
+                { key: 'tools', label: 'Tools' },
+                { key: 'aiTools', label: 'AI Tools' }
               ].map(({ key, label }) => (
                 <div key={key} className="admin-badge-manager" style={{ background: 'var(--bg-glass)', padding: '1.25rem', borderRadius: '14px', border: '1px solid var(--border-glass)' }}>
                   <h4 style={{ color: 'var(--accent-primary)', fontSize: '1.1rem' }}>{label}</h4>
@@ -1084,14 +1392,19 @@ const AdminPanel = ({ data, onUpdate }) => {
             <div>
               <div className="admin-section-header">
                 <h3>Projects Directory</h3>
-                <button className="btn btn-primary btn-signout" onClick={() => openProjModal()}>
-                  <Plus size={16} /> Create Project
-                </button>
+                <div style={{ display: 'flex', gap: '0.65rem', flexWrap: 'wrap' }}>
+                  <button type="button" className="btn btn-secondary btn-signout" onClick={handleSaveAllToDB} disabled={isSaving}>
+                    <Save size={15} /> {isSaving ? 'Saving...' : 'Save'}
+                  </button>
+                  <button className="btn btn-primary btn-signout" onClick={() => openProjModal()}>
+                    <Plus size={16} /> Create Project
+                  </button>
+                </div>
               </div>
 
               <div className="admin-item-list">
                 {data.projects && data.projects.map(proj => (
-                  <div key={proj.id} className="admin-item-row">
+                  <div key={proj.id || proj._id} className="admin-item-row">
                     <div className="admin-item-info">
                       <span className="admin-item-title">{proj.title}</span>
                       <span className="admin-item-subtitle" style={{ display: '-webkit-box', WebkitLineClamp: 1, WebkitBoxOrient: 'vertical', overflow: 'hidden', maxWidth: '400px' }}>
@@ -1105,10 +1418,47 @@ const AdminPanel = ({ data, onUpdate }) => {
                     </div>
                     <div className="admin-item-actions">
                       <button className="btn-icon-edit" onClick={() => openProjModal(proj)} title="Edit"><Edit3 size={16} /></button>
-                      <button className="btn-icon-danger" onClick={() => handleDeleteProj(proj.id)} title="Delete"><Trash2 size={16} /></button>
+                      <button className="btn-icon-danger" onClick={() => handleDeleteProj(proj.id || proj._id)} title="Delete"><Trash2 size={16} /></button>
                     </div>
                   </div>
                 ))}
+              </div>
+            </div>
+          )}
+
+          {/* CERTIFICATES TAB */}
+          {activeTab === 'certificates' && (
+            <div>
+              <div className="admin-section-header">
+                <h3>Certificates & Credentials</h3>
+                <div style={{ display: 'flex', gap: '0.65rem', flexWrap: 'wrap' }}>
+                  <button type="button" className="btn btn-secondary btn-signout" onClick={handleSaveAllToDB} disabled={isSaving}>
+                    <Save size={15} /> {isSaving ? 'Saving...' : 'Save'}
+                  </button>
+                  <button className="btn btn-primary btn-signout" onClick={() => openCertModal()}>
+                    <Plus size={16} /> Add Certificate
+                  </button>
+                </div>
+              </div>
+
+              <div className="admin-item-list">
+                {data.certificates && data.certificates.map(cert => (
+                  <div key={cert.id || cert._id} className="admin-item-row">
+                    <div className="admin-item-info">
+                      <span className="admin-item-title">{cert.title}</span>
+                      <span className="admin-item-subtitle">
+                        {cert.date}{cert.issuer ? ` | Issued by ${cert.issuer}` : ''}
+                      </span>
+                    </div>
+                    <div className="admin-item-actions">
+                      <button className="btn-icon-edit" onClick={() => openCertModal(cert)} title="Edit"><Edit3 size={16} /></button>
+                      <button className="btn-icon-danger" onClick={() => handleDeleteCert(cert.id || cert._id)} title="Delete"><Trash2 size={16} /></button>
+                    </div>
+                  </div>
+                ))}
+                {(!data.certificates || data.certificates.length === 0) && (
+                  <p style={{ color: 'var(--text-secondary)', textAlign: 'center', padding: '2rem' }}>No certificates added yet.</p>
+                )}
               </div>
             </div>
           )}
@@ -1118,14 +1468,19 @@ const AdminPanel = ({ data, onUpdate }) => {
             <div>
               <div className="admin-section-header">
                 <h3>Awards & Achievements</h3>
-                <button className="btn btn-primary btn-signout" onClick={() => openAwardModal()}>
-                  <Plus size={16} /> Add Award
-                </button>
+                <div style={{ display: 'flex', gap: '0.65rem', flexWrap: 'wrap' }}>
+                  <button type="button" className="btn btn-secondary btn-signout" onClick={handleSaveAllToDB} disabled={isSaving}>
+                    <Save size={15} /> {isSaving ? 'Saving...' : 'Save'}
+                  </button>
+                  <button className="btn btn-primary btn-signout" onClick={() => openAwardModal()}>
+                    <Plus size={16} /> Add Award
+                  </button>
+                </div>
               </div>
 
               <div className="admin-item-list">
                 {data.awards && data.awards.map(award => (
-                  <div key={award.id} className="admin-item-row">
+                  <div key={award.id || award._id} className="admin-item-row">
                     <div className="admin-item-info">
                       <span className="admin-item-title">{award.title}</span>
                       <span className="admin-item-subtitle">{award.issuer} | {award.date}</span>
@@ -1133,7 +1488,7 @@ const AdminPanel = ({ data, onUpdate }) => {
                     </div>
                     <div className="admin-item-actions">
                       <button className="btn-icon-edit" onClick={() => openAwardModal(award)} title="Edit"><Edit3 size={16} /></button>
-                      <button className="btn-icon-danger" onClick={() => handleDeleteAward(award.id)} title="Delete"><Trash2 size={16} /></button>
+                      <button className="btn-icon-danger" onClick={() => handleDeleteAward(award.id || award._id)} title="Delete"><Trash2 size={16} /></button>
                     </div>
                   </div>
                 ))}
@@ -1396,6 +1751,59 @@ const AdminPanel = ({ data, onUpdate }) => {
         </div>
       )}
 
+      {/* CERTIFICATES MODAL */}
+      {showCertModal && (
+        <div className="admin-modal-backdrop">
+          <div className="admin-modal-card glass-card">
+            <h3 style={{ marginBottom: '1.5rem', color: 'var(--accent-primary)' }}>{certEditItem ? 'Edit Certificate' : 'Add Certificate'}</h3>
+            <form onSubmit={handleSaveCert} className="admin-fields-grid">
+              <div className="form-group">
+                <label className="form-label">Title *</label>
+                <input type="text" value={certForm.title} onChange={(e) => setCertForm(prev => ({ ...prev, title: e.target.value }))} className="form-input" required placeholder="e.g. Full-Stack Web Development" />
+              </div>
+              <div className="admin-fields-row">
+                <div className="form-group">
+                  <label className="form-label">Date *</label>
+                  <input type="text" value={certForm.date} onChange={(e) => setCertForm(prev => ({ ...prev, date: e.target.value }))} className="form-input" required placeholder="e.g. 2025" />
+                </div>
+                <div className="form-group">
+                  <label className="form-label">Issued By (Optional)</label>
+                  <input type="text" value={certForm.issuer} onChange={(e) => setCertForm(prev => ({ ...prev, issuer: e.target.value }))} className="form-input" placeholder="e.g. Coursera / Meta" />
+                </div>
+              </div>
+              <div className="form-group">
+                <label className="form-label">Photo URL or Upload (Optional)</label>
+                <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
+                  <input
+                    type="text"
+                    value={certForm.image}
+                    onChange={(e) => setCertForm(prev => ({ ...prev, image: e.target.value }))}
+                    className="form-input"
+                    style={{ flexGrow: 1 }}
+                    placeholder="https://... or upload photo"
+                  />
+                  <input
+                    type="file"
+                    accept="image/*"
+                    id="cert-image-upload"
+                    style={{ display: 'none' }}
+                    onChange={handleCertImageUpload}
+                  />
+                  <label htmlFor="cert-image-upload" className="btn btn-secondary" style={{ padding: '0.6rem 0.9rem', fontSize: '0.85rem', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.4rem', margin: 0, flexShrink: 0 }}>
+                    <Upload size={15} /> Upload
+                  </label>
+                </div>
+              </div>
+
+              <div className="admin-footer-actions">
+                <button type="button" className="btn btn-secondary" onClick={() => setShowCertModal(false)}>Cancel</button>
+                <button type="submit" className="btn btn-primary">Save Certificate</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       {/* AWARDS MODAL */}
       {showAwardModal && (
         <div className="admin-modal-backdrop">
@@ -1447,8 +1855,8 @@ const AdminPanel = ({ data, onUpdate }) => {
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
               <div style={{ 
-                background: dbHealth.status === 'online' ? 'rgba(16, 185, 129, 0.08)' : 'rgba(239, 68, 68, 0.08)',
-                border: dbHealth.status === 'online' ? '1px solid rgba(16, 185, 129, 0.25)' : '1px solid rgba(239, 68, 68, 0.25)',
+                background: dbHealth.status === 'online' ? 'rgba(16, 185, 129, 0.08)' : dbHealth.status === 'local' ? 'rgba(245, 158, 11, 0.08)' : 'rgba(239, 68, 68, 0.08)',
+                border: dbHealth.status === 'online' ? '1px solid rgba(16, 185, 129, 0.25)' : dbHealth.status === 'local' ? '1px solid rgba(245, 158, 11, 0.25)' : '1px solid rgba(239, 68, 68, 0.25)',
                 padding: '1.25rem',
                 borderRadius: '12px',
                 display: 'flex',
@@ -1459,7 +1867,7 @@ const AdminPanel = ({ data, onUpdate }) => {
                   width: '42px',
                   height: '42px',
                   borderRadius: '50%',
-                  background: dbHealth.status === 'online' ? '#10b981' : '#ef4444',
+                  background: dbHealth.status === 'online' ? '#10b981' : dbHealth.status === 'local' ? '#f59e0b' : '#ef4444',
                   display: 'flex',
                   justifyContent: 'center',
                   alignItems: 'center',
@@ -1470,11 +1878,11 @@ const AdminPanel = ({ data, onUpdate }) => {
                 </div>
 
                 <div>
-                  <h4 style={{ margin: 0, color: dbHealth.status === 'online' ? '#10b981' : '#ef4444', fontSize: '1.1rem' }}>
-                    {dbHealth.status === 'online' ? 'MongoDB Atlas Connected' : 'Server Disconnected'}
+                  <h4 style={{ margin: 0, color: dbHealth.status === 'online' ? '#10b981' : dbHealth.status === 'local' ? '#d97706' : '#ef4444', fontSize: '1.1rem' }}>
+                    {dbHealth.status === 'online' ? 'MongoDB Atlas Connected' : dbHealth.status === 'local' ? 'Backend API Connected (Local JSON)' : 'Server Disconnected'}
                   </h4>
                   <p style={{ margin: '0.2rem 0 0 0', fontSize: '0.88rem', color: 'var(--text-secondary)' }}>
-                    {dbHealth.status === 'online' ? 'Real-time database sync is active and operational.' : 'Using LocalStorage offline cache.'}
+                    {dbHealth.status === 'online' ? 'Real-time database sync is active and operational.' : dbHealth.status === 'local' ? 'Backend server is live and persisting to local JSON files (MongoDB Atlas unreachable).' : 'Using LocalStorage offline cache.'}
                   </p>
                 </div>
               </div>
@@ -1511,6 +1919,13 @@ const AdminPanel = ({ data, onUpdate }) => {
               </div>
             </div>
           </div>
+        </div>
+      )}
+      {/* Floating Toast Notification for Save / Delete */}
+      {(savedSuccess || errorAlert) && (
+        <div className={`admin-floating-toast ${errorAlert ? 'error' : 'success'}`}>
+          {errorAlert ? <AlertCircle size={18} /> : <CheckCircle size={18} />}
+          <span>{errorAlert || savedSuccess}</span>
         </div>
       )}
     </div>

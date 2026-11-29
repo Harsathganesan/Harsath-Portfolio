@@ -1,7 +1,20 @@
 import React, { useEffect, useRef } from 'react';
+import { useTheme } from '../context/ThemeContext';
+
+const hexToRgb = (hex) => {
+  const result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
+  return result
+    ? {
+        r: parseInt(result[1], 16),
+        g: parseInt(result[2], 16),
+        b: parseInt(result[3], 16),
+      }
+    : { r: 139, g: 92, b: 246 };
+};
 
 const InteractiveTechBg = () => {
   const canvasRef = useRef(null);
+  const { theme, accentConfig } = useTheme();
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -10,31 +23,14 @@ const InteractiveTechBg = () => {
     const ctx = canvas.getContext('2d');
     let animationFrameId;
     let particles = [];
-    const mouse = { x: null, y: null, radius: 150 };
+    let ripples = [];
+    const mouse = { x: null, y: null, radius: 185 };
 
-    // Get theme colors dynamically from CSS variables
-    const style = getComputedStyle(document.documentElement);
-    const getAccentColor = (name, fallback) => {
-      return style.getPropertyValue(name).trim() || fallback;
-    };
+    const rgb1 = hexToRgb(accentConfig.primary);
+    const rgb2 = hexToRgb(accentConfig.secondary);
+    const rgb3 = hexToRgb(accentConfig.pink);
+    const isDark = theme === 'dark';
 
-    const color1 = getAccentColor('--accent-primary', '#8b5cf6');
-    const color2 = getAccentColor('--accent-secondary', '#6366f1');
-
-    // Helper to convert hex colors to rgb for custom opacity levels
-    const hexToRgb = (hex) => {
-      const result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
-      return result ? {
-        r: parseInt(result[1], 16),
-        g: parseInt(result[2], 16),
-        b: parseInt(result[3], 16)
-      } : { r: 139, g: 92, b: 246 };
-    };
-
-    const rgb1 = hexToRgb(color1);
-    const rgb2 = hexToRgb(color2);
-
-    // Window size handling
     const resizeCanvas = () => {
       if (!canvas) return;
       canvas.width = window.innerWidth;
@@ -46,16 +42,20 @@ const InteractiveTechBg = () => {
       constructor(x, y) {
         this.x = x;
         this.y = y;
-        this.vx = (Math.random() - 0.5) * 0.4;
-        this.vy = (Math.random() - 0.5) * 0.4;
-        this.radius = Math.random() * 1.5 + 0.8;
-        this.colorType = Math.random() > 0.5 ? rgb1 : rgb2;
+        this.vx = (Math.random() - 0.5) * 0.5;
+        this.vy = (Math.random() - 0.5) * 0.5;
+        this.radius = Math.random() * 1.9 + 0.8;
+        this.pulsePhase = Math.random() * Math.PI * 2;
+        const pick = Math.random();
+        this.colorType = pick < 0.45 ? rgb1 : pick < 0.82 ? rgb2 : rgb3;
       }
 
-      draw() {
+      draw(time) {
+        const pulse = 0.65 + 0.35 * Math.sin(time * 0.0022 + this.pulsePhase);
+        const alpha = (isDark ? 0.78 : 0.48) * pulse;
         ctx.beginPath();
-        ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
-        ctx.fillStyle = `rgba(${this.colorType.r}, ${this.colorType.g}, ${this.colorType.b}, 0.55)`;
+        ctx.arc(this.x, this.y, this.radius * (0.9 + pulse * 0.25), 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(${this.colorType.r}, ${this.colorType.g}, ${this.colorType.b}, ${alpha})`;
         ctx.fill();
       }
 
@@ -63,19 +63,17 @@ const InteractiveTechBg = () => {
         this.x += this.vx;
         this.y += this.vy;
 
-        // Bounce on borders
         if (this.x < 0 || this.x > canvas.width) this.vx = -this.vx;
         if (this.y < 0 || this.y > canvas.height) this.vy = -this.vy;
 
-        // Mouse attraction
         if (mouse.x !== null && mouse.y !== null) {
           const dx = mouse.x - this.x;
           const dy = mouse.y - this.y;
           const dist = Math.sqrt(dx * dx + dy * dy);
-          if (dist < mouse.radius) {
-            // Apply slight acceleration towards mouse
-            this.x += dx * 0.003;
-            this.y += dy * 0.003;
+          if (dist < mouse.radius && dist > 1) {
+            const force = (mouse.radius - dist) / mouse.radius;
+            this.x += dx * force * 0.014;
+            this.y += dy * force * 0.014;
           }
         }
       }
@@ -83,17 +81,14 @@ const InteractiveTechBg = () => {
 
     const initParticles = () => {
       particles = [];
-      // Calculate particle density based on screen dimensions
-      const particleCount = Math.min(80, Math.floor((canvas.width * canvas.height) / 18000));
+      const particleCount = Math.min(95, Math.floor((canvas.width * canvas.height) / 14500));
       for (let i = 0; i < particleCount; i++) {
-        const x = Math.random() * canvas.width;
-        const y = Math.random() * canvas.height;
-        particles.push(new Particle(x, y));
+        particles.push(new Particle(Math.random() * canvas.width, Math.random() * canvas.height));
       }
     };
 
     const drawLines = () => {
-      const maxDistance = 110;
+      const maxDistance = 135;
       for (let i = 0; i < particles.length; i++) {
         for (let j = i + 1; j < particles.length; j++) {
           const dx = particles[i].x - particles[j].x;
@@ -101,52 +96,73 @@ const InteractiveTechBg = () => {
           const dist = Math.sqrt(dx * dx + dy * dy);
 
           if (dist < maxDistance) {
-            const alpha = (1 - dist / maxDistance) * 0.12;
+            const alpha = (1 - dist / maxDistance) * (isDark ? 0.22 : 0.13);
             ctx.beginPath();
             ctx.moveTo(particles[i].x, particles[i].y);
             ctx.lineTo(particles[j].x, particles[j].y);
             ctx.strokeStyle = `rgba(${rgb1.r}, ${rgb1.g}, ${rgb1.b}, ${alpha})`;
-            ctx.lineWidth = 0.8;
+            ctx.lineWidth = 0.85;
             ctx.stroke();
           }
         }
 
-        // Connect to mouse cursor
         if (mouse.x !== null && mouse.y !== null) {
           const dx = particles[i].x - mouse.x;
           const dy = particles[i].y - mouse.y;
           const dist = Math.sqrt(dx * dx + dy * dy);
           if (dist < mouse.radius) {
-            const alpha = (1 - dist / mouse.radius) * 0.18;
+            const alpha = (1 - dist / mouse.radius) * (isDark ? 0.38 : 0.24);
             ctx.beginPath();
             ctx.moveTo(particles[i].x, particles[i].y);
             ctx.lineTo(mouse.x, mouse.y);
             ctx.strokeStyle = `rgba(${rgb2.r}, ${rgb2.g}, ${rgb2.b}, ${alpha})`;
-            ctx.lineWidth = 1;
+            ctx.lineWidth = 1.05;
             ctx.stroke();
           }
         }
       }
     };
 
-    const animate = () => {
-      if (!canvas) return;
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      
-      particles.forEach((p) => {
-        p.update();
-        p.draw();
-      });
+    const drawRipples = () => {
+      for (let i = ripples.length - 1; i >= 0; i--) {
+        const r = ripples[i];
+        r.radius += 3.5;
+        r.alpha *= 0.955;
 
-      drawLines();
+        ctx.beginPath();
+        ctx.arc(r.x, r.y, r.radius, 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(${rgb1.r}, ${rgb1.g}, ${rgb1.b}, ${r.alpha})`;
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
 
-      animationFrameId = requestAnimationFrame(animate);
+        if (r.alpha < 0.02 || r.radius > 220) {
+          ripples.splice(i, 1);
+        }
+      }
     };
 
-    // Set up listeners
-    window.addEventListener('resize', resizeCanvas);
-    resizeCanvas();
-    animate();
+    const animate = (time) => {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // Subtle cursor radial aura on canvas
+      if (mouse.x !== null && mouse.y !== null) {
+        const grad = ctx.createRadialGradient(mouse.x, mouse.y, 0, mouse.x, mouse.y, mouse.radius);
+        grad.addColorStop(0, `rgba(${rgb1.r}, ${rgb1.g}, ${rgb1.b}, ${isDark ? 0.16 : 0.09})`);
+        grad.addColorStop(1, 'transparent');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(mouse.x, mouse.y, mouse.radius, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      for (let i = 0; i < particles.length; i++) {
+        particles[i].update();
+        particles[i].draw(time);
+      }
+      drawLines();
+      drawRipples();
+      animationFrameId = requestAnimationFrame(animate);
+    };
 
     const handleMouseMove = (e) => {
       mouse.x = e.clientX;
@@ -158,18 +174,51 @@ const InteractiveTechBg = () => {
       mouse.y = null;
     };
 
+    const handleClick = (e) => {
+      ripples.push({
+        x: e.clientX,
+        y: e.clientY,
+        radius: 6,
+        alpha: isDark ? 0.55 : 0.35,
+      });
+    };
+
+    window.addEventListener('resize', resizeCanvas);
     window.addEventListener('mousemove', handleMouseMove);
-    document.addEventListener('mouseleave', handleMouseLeave);
+    window.addEventListener('mouseleave', handleMouseLeave);
+    window.addEventListener('click', handleClick);
+
+    resizeCanvas();
+    animationFrameId = requestAnimationFrame(animate);
 
     return () => {
       window.removeEventListener('resize', resizeCanvas);
       window.removeEventListener('mousemove', handleMouseMove);
-      document.removeEventListener('mouseleave', handleMouseLeave);
+      window.removeEventListener('mouseleave', handleMouseLeave);
+      window.removeEventListener('click', handleClick);
       cancelAnimationFrame(animationFrameId);
     };
-  }, []);
+  }, [theme, accentConfig]);
 
-  return <canvas ref={canvasRef} className="interactive-bg-canvas" />;
+  return (
+    <div className="interactive-bg-wrapper" aria-hidden="true">
+      {/* Animated Aurora Gradient Mesh Orbs */}
+      <div
+        className="aurora-orb aurora-orb-1"
+        style={{ background: `radial-gradient(circle, ${accentConfig.primary}, transparent 70%)` }}
+      />
+      <div
+        className="aurora-orb aurora-orb-2"
+        style={{ background: `radial-gradient(circle, ${accentConfig.secondary}, transparent 70%)` }}
+      />
+      <div
+        className="aurora-orb aurora-orb-3"
+        style={{ background: `radial-gradient(circle, ${accentConfig.pink}, transparent 70%)` }}
+      />
+      <div className="tech-grid-overlay" />
+      <canvas ref={canvasRef} className="interactive-bg-canvas" />
+    </div>
+  );
 };
 
 export default InteractiveTechBg;

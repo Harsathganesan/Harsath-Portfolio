@@ -2,10 +2,17 @@ import express from 'express';
 import mongoose from 'mongoose';
 import cors from 'cors';
 import dotenv from 'dotenv';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
 import portfolioRoutes from './routes/portfolioRoutes.js';
 import Portfolio from './models/Portfolio.js';
 
 dotenv.config();
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const distPath = path.resolve(__dirname, '../dist');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -17,10 +24,23 @@ app.use(express.json({ limit: '10mb' }));
 // Routes
 app.use('/api/portfolio', portfolioRoutes);
 
-// Base route check
-app.get('/', (req, res) => {
-  res.send('Portfolio MongoDB Backend API Server Running');
+// Base API check
+app.get('/api', (req, res) => {
+  res.json({ status: 'online', message: 'Portfolio Backend API Server Running' });
 });
+
+// Serve built frontend in production when dist/ exists
+if (fs.existsSync(path.join(distPath, 'index.html'))) {
+  app.use(express.static(distPath));
+  app.get('*', (req, res, next) => {
+    if (req.path.startsWith('/api')) return next();
+    res.sendFile(path.join(distPath, 'index.html'));
+  });
+} else {
+  app.get('/', (req, res) => {
+    res.send('Portfolio MongoDB Backend API Server Running');
+  });
+}
 
 const SEED_DATA = {
   profile: {
@@ -73,10 +93,12 @@ const SEED_DATA = {
     ]
   },
   skills: {
-    frontend: ["HTML5 / CSS3", "JavaScript (ES6+)", "React.js", "Redux Toolkit", "Vanilla CSS"],
-    backend: ["Node.js", "Express.js", "REST APIs", "JSON Web Tokens (JWT)"],
-    database: ["MongoDB", "PostgreSQL", "Redis"],
-    tools: ["Git & GitHub", "Docker", "Vite", "Figma", "Postman", "npm / Yarn"]
+    frontend: ["HTML5", "CSS3", "JavaScript", "React.js"],
+    backend: ["Node.js", "Express.js", "Python", "REST API"],
+    database: ["MongoDB", "Firebase"],
+    automation: ["n8n", "Workflow Automation", "Webhooks", "API Integration"],
+    tools: ["Git", "GitHub", "Vercel", "Postman"],
+    aiTools: ["Antigravity", "Claude", "Codex"]
   },
   projects: [
     {
@@ -133,13 +155,21 @@ const SEED_DATA = {
 const MONGODB_URI = process.env.MONGODB_URI;
 
 if (MONGODB_URI && !MONGODB_URI.includes('<username>')) {
+  let retryTimeout = null;
+  let wasConnected = false;
+
   const connectWithRetry = () => {
+    if (retryTimeout) {
+      clearTimeout(retryTimeout);
+      retryTimeout = null;
+    }
     console.log('Connecting to MongoDB Atlas...');
     mongoose.connect(MONGODB_URI, {
       serverSelectionTimeoutMS: 5000,
       socketTimeoutMS: 45000,
     })
       .then(async () => {
+        wasConnected = true;
         console.log('Successfully connected to MongoDB Atlas!');
         const count = await Portfolio.countDocuments();
         if (count === 0) {
@@ -149,17 +179,19 @@ if (MONGODB_URI && !MONGODB_URI.includes('<username>')) {
         }
       })
       .catch((err) => {
-        console.error('MongoDB Atlas Connection Error:', err.message);
-        console.log('Retrying MongoDB connection in 5 seconds...');
-        setTimeout(connectWithRetry, 5000);
+        console.error('MongoDB Atlas Connection Error (using local JSON backup):', err.message);
+        retryTimeout = setTimeout(connectWithRetry, 15000);
       });
   };
 
   connectWithRetry();
 
   mongoose.connection.on('disconnected', () => {
-    console.warn('MongoDB Atlas disconnected! Attempting reconnect...');
-    connectWithRetry();
+    if (wasConnected) {
+      wasConnected = false;
+      console.warn('MongoDB Atlas disconnected! Attempting reconnect...');
+      retryTimeout = setTimeout(connectWithRetry, 15000);
+    }
   });
 
   mongoose.connection.on('error', (err) => {

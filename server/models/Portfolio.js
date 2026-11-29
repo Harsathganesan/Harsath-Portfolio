@@ -7,6 +7,7 @@ const PortfolioSchema = new mongoose.Schema({
     tagline: { type: String, default: 'I build modern, responsive, and high-performance web applications with clean code and intuitive user experiences. Passionate about creating innovative software solutions that solve real-world problems.' },
     photo: { type: String, default: '/harsath_photo.png' },
     resumeUrl: { type: String, default: '/G.Harsath Resume.pdf' },
+    resumeFileName: { type: String, default: 'G.Harsath Resume.pdf' },
     socials: {
       github: { type: String, default: 'https://github.com' },
       linkedin: { type: String, default: 'https://linkedin.com' },
@@ -39,7 +40,9 @@ const PortfolioSchema = new mongoose.Schema({
     frontend: [String],
     backend: [String],
     database: [String],
-    tools: [String]
+    automation: [String],
+    tools: [String],
+    aiTools: [String]
   },
   projects: [{
     id: String,
@@ -49,6 +52,16 @@ const PortfolioSchema = new mongoose.Schema({
     image: String,
     githubLink: String,
     liveLink: String
+  }],
+  certificates: [{
+    id: String,
+    title: String,
+    issuer: String,
+    date: String,
+    credentialId: String,
+    credentialUrl: String,
+    image: String,
+    description: String
   }],
   awards: [{
     id: String,

@@ -26,11 +26,11 @@ router.get('/health', async (req, res) => {
     }
     const responseTime = Date.now() - startTime;
     res.json({
-      status: dbState === 1 ? 'online' : 'offline',
-      dbState: stateMap[dbState] || 'Unknown',
+      status: dbState === 1 ? 'online' : 'local',
+      dbState: stateMap[dbState] || 'Disconnected',
       responseTime: `${responseTime}ms`,
-      database: 'MongoDB Atlas',
-      cluster: 'cluster0.hw2qv5l.mongodb.net/portfolio_db',
+      database: dbState === 1 ? 'MongoDB Atlas' : 'Local JSON Backup',
+      cluster: dbState === 1 ? 'cluster0.hw2qv5l.mongodb.net/portfolio_db' : 'server/local_db.json',
       timestamp: new Date().toISOString()
     });
   } catch (error) {
@@ -93,10 +93,12 @@ const SEED_DATA = {
     ]
   },
   skills: {
-    frontend: ["HTML5 / CSS3", "JavaScript (ES6+)", "React.js", "Redux Toolkit", "Vanilla CSS"],
-    backend: ["Node.js", "Express.js", "REST APIs", "JSON Web Tokens (JWT)"],
-    database: ["MongoDB", "PostgreSQL", "Redis"],
-    tools: ["Git & GitHub", "Docker", "Vite", "Figma", "Postman", "npm / Yarn"]
+    frontend: ["HTML5", "CSS3", "JavaScript", "React.js"],
+    backend: ["Node.js", "Express.js", "Python", "REST API"],
+    database: ["MongoDB", "Firebase"],
+    automation: ["n8n", "Workflow Automation", "Webhooks", "API Integration"],
+    tools: ["Git", "GitHub", "Vercel", "Postman"],
+    aiTools: ["Antigravity", "Claude", "Codex"]
   },
   projects: [
     {
@@ -211,12 +213,14 @@ router.put('/', async (req, res) => {
         if (updatedData.about) portfolio.about = updatedData.about;
         if (updatedData.skills) portfolio.skills = updatedData.skills;
         if (updatedData.projects) portfolio.projects = updatedData.projects;
+        if (updatedData.certificates) portfolio.certificates = updatedData.certificates;
         if (updatedData.awards) portfolio.awards = updatedData.awards;
 
         portfolio.markModified('profile');
         portfolio.markModified('about');
         portfolio.markModified('skills');
         portfolio.markModified('projects');
+        portfolio.markModified('certificates');
         portfolio.markModified('awards');
       }
       const savedDoc = await portfolio.save();
@@ -317,14 +321,45 @@ router.delete('/messages/:id', async (req, res) => {
   res.status(200).json({ success: true, message: 'Message deleted successfully.' });
 });
 
-// POST seed initial portfolio data into MongoDB
+// PATCH update contact message status (read/unread)
+router.patch('/messages/:id', async (req, res) => {
+  const { id } = req.params;
+  const { status = 'read' } = req.body || {};
+
+  try {
+    if (mongoose.connection.readyState === 1 && mongoose.Types.ObjectId.isValid(id)) {
+      await Contact.findByIdAndUpdate(id, { status });
+    }
+  } catch (error) {
+    console.warn('MongoDB update message error:', error.message);
+  }
+
+  if (fs.existsSync(messagesBackupPath)) {
+    try {
+      let fileData = JSON.parse(fs.readFileSync(messagesBackupPath, 'utf8'));
+      fileData = fileData.map(m => (m._id === id || m.id === id ? { ...m, status } : m));
+      fs.writeFileSync(messagesBackupPath, JSON.stringify(fileData, null, 2));
+    } catch (e) {}
+  }
+
+  res.status(200).json({ success: true, status });
+});
+
+// POST seed initial portfolio data into MongoDB and local backup
 router.post('/seed', async (req, res) => {
   try {
-    const seedData = req.body;
-    await Portfolio.deleteMany({});
-    const portfolio = new Portfolio(seedData);
-    await portfolio.save();
-    res.json({ message: 'Portfolio database seeded successfully!', portfolio });
+    const seedData = req.body && Object.keys(req.body).length > 0 ? req.body : SEED_DATA;
+    try {
+      fs.writeFileSync(localDataPath, JSON.stringify(seedData, null, 2));
+    } catch (e) {}
+
+    if (mongoose.connection.readyState === 1) {
+      await Portfolio.deleteMany({});
+      const portfolio = new Portfolio(seedData);
+      await portfolio.save();
+      return res.json({ message: 'Portfolio database seeded successfully!', portfolio });
+    }
+    return res.json({ message: 'Local portfolio backup seeded successfully!', portfolio: seedData });
   } catch (error) {
     console.error('Error seeding portfolio in MongoDB:', error);
     res.status(500).json({ error: 'Server error seeding portfolio data' });

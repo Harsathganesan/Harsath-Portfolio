@@ -49,10 +49,12 @@ const SEED_DATA = {
     ]
   },
   skills: {
-    frontend: ["HTML5 / CSS3", "JavaScript (ES6+)", "React.js", "Redux Toolkit", "Vanilla CSS"],
-    backend: ["Node.js", "Express.js", "REST APIs", "JSON Web Tokens (JWT)"],
-    database: ["MongoDB", "PostgreSQL", "Redis"],
-    tools: ["Git & GitHub", "Docker", "Vite", "Figma", "Postman", "npm / Yarn"]
+    frontend: ["HTML5", "CSS3", "JavaScript", "React.js"],
+    backend: ["Node.js", "Express.js", "Python", "REST API"],
+    database: ["MongoDB", "Firebase"],
+    automation: ["n8n", "Workflow Automation", "Webhooks", "API Integration"],
+    tools: ["Git", "GitHub", "Vercel", "Postman"],
+    aiTools: ["Antigravity", "Claude", "Codex"]
   },
   projects: [
     {
@@ -92,6 +94,15 @@ const SEED_DATA = {
       liveLink: "https://example.com"
     }
   ],
+  certificates: [
+    {
+      id: "cert-1",
+      title: "Full-Stack Web Development Certification",
+      date: "2025",
+      issuer: "Coursera / Meta",
+      image: ""
+    }
+  ],
   awards: [
     {
       id: "award-1",
@@ -104,6 +115,39 @@ const SEED_DATA = {
 };
 
 const STORAGE_KEY = "portfolio_database_v1";
+const OFFLINE_MESSAGES_KEY = "portfolio_offline_messages_v1";
+
+const normalizeItemIds = (items = []) =>
+  items.map((item, idx) => ({
+    ...item,
+    id: item.id || item._id || `item-${idx}-${Date.now()}`
+  }));
+
+const normalizePortfolioData = (data) => {
+  if (!data || !data.profile) return data;
+  const about = data.about || { education: [], experience: [], bio: '' };
+  return {
+    ...data,
+    about: {
+      ...about,
+      bio: about.bio || '',
+      education: normalizeItemIds(about.education || []),
+      experience: normalizeItemIds(about.experience || [])
+    },
+    skills: {
+      frontend: [],
+      backend: [],
+      database: [],
+      automation: [],
+      tools: [],
+      aiTools: [],
+      ...(data.skills || {})
+    },
+    projects: normalizeItemIds(data.projects || []),
+    certificates: normalizeItemIds(data.certificates || []),
+    awards: normalizeItemIds(data.awards || [])
+  };
+};
 
 export const getPortfolioData = () => {
   const data = localStorage.getItem(STORAGE_KEY);
@@ -160,14 +204,9 @@ export const fetchPortfolioFromDB = async (retries = 2) => {
       const res = await fetch(API_URL, { signal: controller.signal });
       clearTimeout(timeoutId);
       if (res.ok) {
-        const data = await res.json();
-        if (data && data.profile) {
-          if (!data.about) data.about = { education: [], experience: [], bio: '' };
-          if (!data.about.education) data.about.education = [];
-          if (!data.about.experience) data.about.experience = [];
-          if (!data.skills) data.skills = { frontend: [], backend: [], database: [], tools: [] };
-          if (!data.projects) data.projects = [];
-          if (!data.awards) data.awards = [];
+        const raw = await res.json();
+        if (raw && raw.profile) {
+          const data = normalizePortfolioData(raw);
           localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
           return data;
         }
@@ -197,8 +236,9 @@ export const savePortfolioToDB = async (data) => {
     if (res.ok) {
       const saved = await res.json();
       if (saved && saved.profile) {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(saved));
-        return saved;
+        const normalized = normalizePortfolioData(saved);
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(normalized));
+        return normalized;
       }
     }
   } catch (error) {
@@ -232,22 +272,44 @@ export const sendContactMessage = async (messageData) => {
   } catch (error) {
     console.warn('Could not send contact message to API, operating in local offline mode:', error.message);
   }
-  return { success: true, message: 'Message recorded offline.' };
+  const offlineMsg = {
+    id: `offline-msg-${Date.now()}`,
+    ...messageData,
+    status: 'unread',
+    createdAt: new Date().toISOString()
+  };
+  try {
+    const existing = JSON.parse(localStorage.getItem(OFFLINE_MESSAGES_KEY) || '[]');
+    existing.unshift(offlineMsg);
+    localStorage.setItem(OFFLINE_MESSAGES_KEY, JSON.stringify(existing));
+  } catch (e) {}
+  return { success: true, offline: true, message: 'Message recorded locally.', data: offlineMsg };
 };
 
 export const fetchContactMessages = async () => {
+  let apiMessages = [];
   try {
     const res = await fetch(`${API_URL}/messages`);
     if (res.ok) {
-      return await res.json();
+      apiMessages = await res.json();
     }
   } catch (error) {
     console.warn('Could not fetch contact messages from API server:', error.message);
   }
-  return [];
+  let offlineMessages = [];
+  try {
+    offlineMessages = JSON.parse(localStorage.getItem(OFFLINE_MESSAGES_KEY) || '[]');
+  } catch (e) {}
+  return [...offlineMessages, ...apiMessages];
 };
 
 export const deleteContactMessage = async (id) => {
+  try {
+    const existing = JSON.parse(localStorage.getItem(OFFLINE_MESSAGES_KEY) || '[]');
+    const filtered = existing.filter(m => m.id !== id && m._id !== id);
+    localStorage.setItem(OFFLINE_MESSAGES_KEY, JSON.stringify(filtered));
+  } catch (e) {}
+
   try {
     const res = await fetch(`${API_URL}/messages/${id}`, {
       method: 'DELETE'
@@ -257,6 +319,22 @@ export const deleteContactMessage = async (id) => {
     }
   } catch (error) {
     console.warn('Could not delete message from API server:', error.message);
+  }
+  return { success: true };
+};
+
+export const markMessageRead = async (id, status = 'read') => {
+  try {
+    const res = await fetch(`${API_URL}/messages/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status })
+    });
+    if (res.ok) {
+      return await res.json();
+    }
+  } catch (error) {
+    console.warn('Could not update message status:', error.message);
   }
   return { success: false };
 };

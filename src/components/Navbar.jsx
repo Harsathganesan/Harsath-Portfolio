@@ -1,21 +1,43 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { Menu, X, ArrowLeft, LogOut } from 'lucide-react';
+import { Menu, X, ArrowLeft, LogOut, Sparkles } from 'lucide-react';
 
-const Navbar = ({ isAdmin, theme, onToggleTheme, onSignOut }) => {
+const Navbar = ({ isAdmin, onSignOut, profileName }) => {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [activeSection, setActiveSection] = useState('home');
-  const [scrollProgress, setScrollProgress] = useState(0);
+  const [scrolled, setScrolled] = useState(false);
+  const headerRef = useRef(null);
+  const progressRef = useRef(null);
   const navigate = useNavigate();
   const location = useLocation();
+  const brandName = profileName ? `${profileName.trim()}G` : 'HarsathG';
+  const brandInitial = brandName.charAt(0).toUpperCase();
 
-  // Scroll spy to highlight active section in navbar
+  // Close mobile nav menu when clicking/tapping anywhere outside the navbar
+  useEffect(() => {
+    if (!mobileOpen) return;
+
+    const handleOutsideClick = (e) => {
+      if (headerRef.current && !headerRef.current.contains(e.target)) {
+        setMobileOpen(false);
+      }
+    };
+
+    document.addEventListener('mousedown', handleOutsideClick);
+    document.addEventListener('touchstart', handleOutsideClick, { passive: true });
+    return () => {
+      document.removeEventListener('mousedown', handleOutsideClick);
+      document.removeEventListener('touchstart', handleOutsideClick);
+    };
+  }, [mobileOpen]);
+
   useEffect(() => {
     if (location.pathname !== '/') return;
 
     const handleScroll = () => {
-      const sections = ['home', 'about', 'skills', 'projects', 'awards', 'contact'];
-      const scrollPosition = window.scrollY + 100;
+      const sections = ['home', 'about', 'skills', 'projects', 'certificates', 'awards', 'contact'];
+      const scrollPosition = window.scrollY + 120;
+      setScrolled(window.scrollY > 24);
 
       for (const section of sections) {
         const el = document.getElementById(section);
@@ -34,20 +56,32 @@ const Navbar = ({ isAdmin, theme, onToggleTheme, onSignOut }) => {
     return () => window.removeEventListener('scroll', handleScroll);
   }, [location.pathname]);
 
-  // Track page scroll progress for header progress line indicator
   useEffect(() => {
-    const handleScrollProgress = () => {
+    let rafId = null;
+
+    const updateProgress = () => {
+      rafId = null;
       const totalScroll = document.documentElement.scrollHeight - window.innerHeight;
-      if (totalScroll > 0) {
-        const progress = (window.scrollY / totalScroll) * 100;
-        setScrollProgress(progress);
-      } else {
-        setScrollProgress(0);
+      const ratio = totalScroll > 0 ? Math.min(1, Math.max(0, window.scrollY / totalScroll)) : 0;
+      if (progressRef.current) {
+        progressRef.current.style.transform = `scaleX(${ratio})`;
       }
     };
 
-    window.addEventListener('scroll', handleScrollProgress);
-    return () => window.removeEventListener('scroll', handleScrollProgress);
+    const handleScrollProgress = () => {
+      if (!rafId) {
+        rafId = requestAnimationFrame(updateProgress);
+      }
+    };
+
+    updateProgress();
+    window.addEventListener('scroll', handleScrollProgress, { passive: true });
+    window.addEventListener('resize', handleScrollProgress, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', handleScrollProgress);
+      window.removeEventListener('resize', handleScrollProgress);
+      if (rafId) cancelAnimationFrame(rafId);
+    };
   }, []);
 
   const handleNavClick = (sectionId) => {
@@ -67,81 +101,111 @@ const Navbar = ({ isAdmin, theme, onToggleTheme, onSignOut }) => {
     { label: 'About', id: 'about' },
     { label: 'Skills', id: 'skills' },
     { label: 'Projects', id: 'projects' },
+    { label: 'Certificates', id: 'certificates' },
     { label: 'Awards', id: 'awards' },
     { label: 'Contact', id: 'contact' },
   ];
 
   return (
-    <header className="navbar-header" style={{ position: 'fixed', top: 0, width: '100%', zIndex: 100 }}>
-      <div className="navbar-container">
-        {/* Left: Brand name 'HarsathG' or Avatar icon on mobile */}
-        <div 
-          className="logo-text" 
-          onClick={() => handleNavClick('home')} 
-          style={{ 
-            cursor: 'pointer',
-          }}
+    <header ref={headerRef} className={`navbar-dock-header ${scrolled ? 'is-scrolled' : ''}`}>
+      <div className="navbar-dock-pill">
+        {/* Brand */}
+        <div
+          className="logo-text dock-brand"
+          onClick={() => handleNavClick('home')}
+          style={{ cursor: 'pointer' }}
           title="Home"
         >
-          <span className="logo-circle-avatar">H</span>
-          <span className="logo-full-text">HarsathG</span>
+          <span className="dock-brand-badge">{brandInitial}</span>
+          <span className="logo-full-text">{brandName}</span>
         </div>
 
         {isAdmin ? (
-          <>
-            {/* Empty center grid cell to preserve alignment in admin view */}
-            <div />
-            <div className="admin-nav-right">
-
-              <button className="btn btn-secondary btn-signout" onClick={() => navigate('/')}>
-                <ArrowLeft size={16} /> <span className="nav-btn-text">Back to Site</span>
-              </button>
-              <button className="btn btn-primary btn-signout" onClick={onSignOut}>
-                <LogOut size={16} /> <span className="nav-btn-text">Sign Out</span>
-              </button>
-            </div>
-          </>
+          <div className="admin-nav-right">
+            <button className="btn btn-secondary btn-signout" onClick={() => navigate('/')}>
+              <ArrowLeft size={16} /> <span className="nav-btn-text">Back to Site</span>
+            </button>
+            <button className="btn btn-primary btn-signout" onClick={onSignOut}>
+              <LogOut size={16} /> <span className="nav-btn-text">Sign Out</span>
+            </button>
+          </div>
         ) : (
           <>
-            {/* Center: Menu links */}
+            {/* Center Pill Nav (Desktop) */}
             <nav className="navbar-nav-center">
-              <ul className={`nav-menu ${mobileOpen ? 'mobile-open' : ''}`}>
-                {navItems.map((item) => (
-                  <li key={item.id}>
-                    <span
-                      className={`nav-link ${activeSection === item.id && location.pathname === '/' ? 'active' : ''}`}
-                      onClick={() => handleNavClick(item.id)}
-                    >
-                      {item.label}
-                    </span>
-                  </li>
-                ))}
+              <ul className="dock-nav-list">
+                {navItems.map((item) => {
+                  const isActive = activeSection === item.id && location.pathname === '/';
+                  return (
+                    <li key={item.id}>
+                      <span
+                        className={`dock-nav-link ${isActive ? 'active' : ''}`}
+                        onClick={() => handleNavClick(item.id)}
+                      >
+                        {item.label}
+                      </span>
+                    </li>
+                  );
+                })}
               </ul>
             </nav>
 
+            {/* Right CTA & Mobile Toggle */}
             <div className="navbar-actions-right">
-              <button className="nav-toggle" onClick={() => setMobileOpen(!mobileOpen)} aria-label="Toggle navigation menu">
-                {mobileOpen ? <X size={24} /> : <Menu size={24} />}
+              <button
+                type="button"
+                className="dock-cta-btn"
+                onClick={() => handleNavClick('contact')}
+              >
+                <Sparkles size={14} />
+                <span>Hire Me</span>
+              </button>
+              <button
+                className="nav-toggle"
+                onClick={() => setMobileOpen(!mobileOpen)}
+                aria-label="Toggle navigation menu"
+              >
+                {mobileOpen ? <X size={22} /> : <Menu size={22} />}
               </button>
             </div>
           </>
         )}
+
+        {/* Scroll Progress Line clipped cleanly inside pill */}
+        <div
+          ref={progressRef}
+          className="dock-scroll-progress"
+        />
       </div>
 
-      {/* Dynamic Scroll Progress Line Indicator */}
-      <div 
-        className="scroll-progress-line" 
-        style={{
-          position: 'absolute',
-          bottom: 0,
-          left: 0,
-          width: `${scrollProgress}%`,
-          height: '3px',
-          background: 'linear-gradient(90deg, var(--accent-secondary), var(--accent-primary), var(--accent-pink))',
-          boxShadow: '0 0 10px rgba(139, 92, 246, 0.5)',
-          transition: 'width 0.05s ease-out'
-        }}
-      />
+      {/* Mobile Dropdown Drawer outside pill so pill keeps overflow: hidden */}
+      {!isAdmin && mobileOpen && (
+        <ul className="dock-nav-list mobile-open">
+          {navItems.map((item) => {
+            const isActive = activeSection === item.id && location.pathname === '/';
+            return (
+              <li key={item.id}>
+                <span
+                  className={`dock-nav-link ${isActive ? 'active' : ''}`}
+                  onClick={() => handleNavClick(item.id)}
+                >
+                  {item.label}
+                </span>
+              </li>
+            );
+          })}
+          <li className="dock-mobile-cta-item">
+            <button
+              type="button"
+              className="dock-cta-btn mobile-drawer-cta"
+              onClick={() => handleNavClick('contact')}
+            >
+              <Sparkles size={14} />
+              <span>Hire Me</span>
+            </button>
+          </li>
+        </ul>
+      )}
     </header>
   );
 };
