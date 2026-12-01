@@ -13,6 +13,7 @@ import ContactSection from './components/ContactSection';
 import AdminPanel from './components/AdminPanel';
 import InteractiveTechBg from './components/InteractiveTechBg';
 import Reveal from './components/Reveal';
+import Preloader from './components/Preloader';
 import { ThemeProvider, useTheme } from './context/ThemeContext';
 import { getPortfolioData, fetchPortfolioFromDB } from './data/db';
 
@@ -131,6 +132,9 @@ const PortfolioLanding = ({ data, theme, onToggleTheme, onRefresh }) => {
 
 function AppContent() {
   const [data, setData] = useState(() => getPortfolioData());
+  const isInitialAdmin = window.location.pathname.startsWith('/admin');
+  const [showPreloader, setShowPreloader] = useState(!isInitialAdmin);
+  const [appEntered, setAppEntered] = useState(isInitialAdmin);
   const { theme, toggleTheme } = useTheme();
 
   const loadData = React.useCallback(async () => {
@@ -166,8 +170,15 @@ function AppContent() {
 
   return (
     <>
+      {showPreloader && (
+        <Preloader
+          onStartExit={() => setAppEntered(true)}
+          onFinish={() => setShowPreloader(false)}
+        />
+      )}
       <InteractiveTechBg />
-      <Router future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <div className={`app-entrance-shell ${appEntered ? 'is-entered' : 'is-waiting'}`}>
+        <Router future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
         <Routes>
           <Route 
             path="/" 
@@ -226,7 +237,8 @@ function AppContent() {
           />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
-      </Router>
+        </Router>
+      </div>
     </>
   );
 }

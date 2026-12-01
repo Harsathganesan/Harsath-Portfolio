@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { Menu, X, ArrowLeft, LogOut, Sparkles } from 'lucide-react';
+import { Menu, X, Sparkles } from 'lucide-react';
 
-const Navbar = ({ isAdmin, onSignOut, profileName }) => {
+const Navbar = ({ isAdmin, profileName }) => {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [activeSection, setActiveSection] = useState('home');
   const [scrolled, setScrolled] = useState(false);
@@ -10,7 +10,7 @@ const Navbar = ({ isAdmin, onSignOut, profileName }) => {
   const progressRef = useRef(null);
   const navigate = useNavigate();
   const location = useLocation();
-  const brandName = profileName ? `${profileName.trim()}G` : 'HarsathG';
+  const brandName = profileName ? `${profileName.trim()} G` : 'Harsath G';
   const brandInitial = brandName.charAt(0).toUpperCase();
 
   // Close mobile nav menu when clicking/tapping anywhere outside the navbar
@@ -120,16 +120,7 @@ const Navbar = ({ isAdmin, onSignOut, profileName }) => {
           <span className="logo-full-text">{brandName}</span>
         </div>
 
-        {isAdmin ? (
-          <div className="admin-nav-right">
-            <button className="btn btn-secondary btn-signout" onClick={() => navigate('/')}>
-              <ArrowLeft size={16} /> <span className="nav-btn-text">Back to Site</span>
-            </button>
-            <button className="btn btn-primary btn-signout" onClick={onSignOut}>
-              <LogOut size={16} /> <span className="nav-btn-text">Sign Out</span>
-            </button>
-          </div>
-        ) : (
+        {isAdmin ? null : (
           <>
             {/* Center Pill Nav (Desktop) */}
             <nav className="navbar-nav-center">
