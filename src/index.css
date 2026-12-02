@@ -173,6 +173,7 @@ button, input, textarea, select {
   margin-right: auto;
   background: linear-gradient(135deg, var(--text-primary) 30%, var(--text-secondary) 100%);
   -webkit-background-clip: text;
+  background-clip: text;
   -webkit-text-fill-color: transparent;
 }
 
@@ -309,6 +310,7 @@ button, input, textarea, select {
   font-weight: 800;
   background: linear-gradient(135deg, var(--text-primary) 40%, var(--accent-primary) 100%);
   -webkit-background-clip: text;
+  background-clip: text;
   -webkit-text-fill-color: transparent;
   display: flex;
   align-items: center;
@@ -437,6 +439,7 @@ button, input, textarea, select {
   line-height: 1.1;
   background: linear-gradient(135deg, var(--text-primary) 40%, var(--accent-secondary) 100%);
   -webkit-background-clip: text;
+  background-clip: text;
   -webkit-text-fill-color: transparent;
 }
 
@@ -451,6 +454,7 @@ button, input, textarea, select {
   color: var(--text-primary);
   background: linear-gradient(90deg, var(--accent-secondary), var(--accent-pink));
   -webkit-background-clip: text;
+  background-clip: text;
   -webkit-text-fill-color: transparent;
 }
 
@@ -1062,6 +1066,7 @@ button, input, textarea, select {
   margin-bottom: 1.25rem;
   display: -webkit-box;
   -webkit-line-clamp: 3;
+  line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
@@ -1354,6 +1359,7 @@ button, input, textarea, select {
   line-height: 1.5;
   display: -webkit-box;
   -webkit-line-clamp: 3;
+  line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
@@ -2510,6 +2516,7 @@ button, input, textarea, select {
     letter-spacing: -0.02em;
     background: linear-gradient(135deg, var(--text-primary) 40%, var(--accent-primary) 100%);
     -webkit-background-clip: text;
+    background-clip: text;
     -webkit-text-fill-color: transparent;
   }
 
@@ -2700,6 +2707,7 @@ button, input, textarea, select {
   font-weight: 800;
   background: linear-gradient(135deg, var(--text-primary) 40%, var(--accent-primary) 100%);
   -webkit-background-clip: text;
+  background-clip: text;
   -webkit-text-fill-color: transparent;
 }
 
@@ -3041,6 +3049,7 @@ button, input, textarea, select {
   background: linear-gradient(120deg, var(--text-primary) 20%, var(--accent-primary) 55%, var(--accent-pink) 85%, var(--text-primary) 100%);
   background-size: 220% auto;
   -webkit-background-clip: text;
+  background-clip: text;
   -webkit-text-fill-color: transparent;
   animation: hero-gradient-flow 7s ease-in-out infinite;
 }
@@ -3859,6 +3868,7 @@ footer,
   line-height: 1.6;
   display: -webkit-box;
   -webkit-line-clamp: 3;
+  line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
   margin-bottom: 1rem;
@@ -5165,6 +5175,7 @@ footer,
   font-weight: 800;
   background: linear-gradient(135deg, var(--text-primary) 40%, var(--accent-primary) 100%);
   -webkit-background-clip: text;
+  background-clip: text;
   -webkit-text-fill-color: transparent;
 }
 
