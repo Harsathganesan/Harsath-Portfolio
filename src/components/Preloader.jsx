@@ -6,7 +6,7 @@ const Preloader = ({ onStartExit, onFinish }) => {
 
   useEffect(() => {
     const start = performance.now();
-    const duration = 2400;
+    const duration = 3800;
     let rafId;
 
     const tick = (now) => {
@@ -21,7 +21,7 @@ const Preloader = ({ onStartExit, onFinish }) => {
         onStartExit?.();
         setTimeout(() => {
           onFinish?.();
-        }, 550);
+        }, 650);
       }
     };
 

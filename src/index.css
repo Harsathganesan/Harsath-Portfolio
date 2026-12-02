@@ -5453,7 +5453,7 @@ footer,
   align-items: center;
   padding: 1.5rem;
   overflow: hidden;
-  transition: opacity 0.48s ease, visibility 0.48s ease, transform 0.48s ease;
+  transition: opacity 0.65s ease, visibility 0.65s ease, transform 0.65s ease;
 }
 
 .site-preloader.is-fading {
@@ -5463,7 +5463,7 @@ footer,
 }
 
 .app-entrance-shell {
-  transition: opacity 0.72s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: opacity 0.95s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .app-entrance-shell.is-waiting {
@@ -5479,7 +5479,7 @@ footer,
 }
 
 .app-entrance-shell main {
-  transition: transform 0.78s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 0.95s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .app-entrance-shell.is-entered main {
