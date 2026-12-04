@@ -34,25 +34,33 @@ const Navbar = ({ isAdmin, profileName }) => {
   useEffect(() => {
     if (location.pathname !== '/') return;
 
+    const sections = ['home', 'about', 'skills', 'projects', 'certificates', 'awards', 'contact'];
+
     const handleScroll = () => {
-      const sections = ['home', 'about', 'skills', 'projects', 'certificates', 'awards', 'contact'];
-      const scrollPosition = window.scrollY + 120;
       setScrolled(window.scrollY > 24);
 
+      const nearBottom =
+        window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 40;
+      if (nearBottom) {
+        setActiveSection('contact');
+        return;
+      }
+
+      let current = 'home';
       for (const section of sections) {
         const el = document.getElementById(section);
         if (el) {
-          const top = el.offsetTop;
-          const height = el.offsetHeight;
-          if (scrollPosition >= top && scrollPosition < top + height) {
-            setActiveSection(section);
-            break;
+          const rect = el.getBoundingClientRect();
+          if (rect.top <= 180) {
+            current = section;
           }
         }
       }
+      setActiveSection(current);
     };
 
-    window.addEventListener('scroll', handleScroll);
+    handleScroll();
+    window.addEventListener('scroll', handleScroll, { passive: true });
     return () => window.removeEventListener('scroll', handleScroll);
   }, [location.pathname]);
 
@@ -86,6 +94,7 @@ const Navbar = ({ isAdmin, profileName }) => {
 
   const handleNavClick = (sectionId) => {
     setMobileOpen(false);
+    setActiveSection(sectionId);
     if (location.pathname !== '/') {
       navigate('/', { state: { scrollTo: sectionId } });
     } else {
