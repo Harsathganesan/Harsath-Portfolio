@@ -398,13 +398,60 @@ const isDuplicateArrayItem = (section, existingList, candidate) => {
   });
 };
 
+// Ensure an active MongoDB connection (reusing cached connection/promise for serverless & local)
+const ensureMongoConnection = async () => {
+  if (mongoose.connection.readyState === 1) {
+    return { connected: true };
+  }
+
+  if (mongoose.connection.readyState === 2) {
+    try {
+      await mongoose.connection.asPromise();
+      if (mongoose.connection.readyState === 1) {
+        return { connected: true };
+      }
+    } catch (err) {
+      console.error('MongoDB pending connection failed:', err.message);
+      return { connected: false, error: err.message };
+    }
+  }
+
+  const mongoUri = process.env.MONGODB_URI;
+  if (!mongoUri || mongoUri.includes('<username>')) {
+    const msg = 'MONGODB_URI is not configured on the server.';
+    console.error('Approval route DB check failed:', msg);
+    return { connected: false, error: msg };
+  }
+
+  try {
+    if (!globalThis.__portfolioMongoPromise) {
+      globalThis.__portfolioMongoPromise = mongoose
+        .connect(mongoUri, {
+          serverSelectionTimeoutMS: 5000,
+          socketTimeoutMS: 45000,
+        })
+        .finally(() => {
+          globalThis.__portfolioMongoPromise = null;
+        });
+    }
+    await globalThis.__portfolioMongoPromise;
+    return { connected: mongoose.connection.readyState === 1 };
+  } catch (err) {
+    console.error('MongoDB connection error in /approve:', err.message);
+    return { connected: false, error: err.message };
+  }
+};
+
 // POST /api/portfolio/approve - Secure Telegram + n8n approval-gated portfolio updates
 router.post('/approve', requireApprovalAuth, async (req, res) => {
   try {
-    if (mongoose.connection.readyState !== 1) {
+    const dbCheck = await ensureMongoConnection();
+    if (!dbCheck.connected || mongoose.connection.readyState !== 1) {
+      console.error('POST /api/portfolio/approve aborted: MongoDB unavailable.', dbCheck.error || '');
       return res.status(503).json({
         success: false,
-        error: 'MongoDB is disconnected. Update aborted; no changes were saved.'
+        error: 'Database connection unavailable. Update aborted; no changes were saved.',
+        details: dbCheck.error || 'MongoDB is not connected.'
       });
     }
 
