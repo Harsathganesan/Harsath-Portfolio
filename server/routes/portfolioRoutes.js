@@ -1,5 +1,6 @@
 import express from 'express';
 import mongoose from 'mongoose';
+import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import Portfolio from '../models/Portfolio.js';
@@ -231,6 +232,533 @@ router.put('/', async (req, res) => {
   }
 
   res.json(updatedData);
+});
+
+// ============================================================================
+// Secure Telegram + n8n Approval-Based Update Helpers & Endpoint
+// ============================================================================
+
+const ALLOWED_OPERATIONS = new Set(['ADD', 'UPDATE', 'DELETE']);
+const ALLOWED_SECTIONS = new Set([
+  'projects',
+  'certificates',
+  'awards',
+  'education',
+  'experience',
+  'skills',
+  'profile',
+  'about'
+]);
+const SKILL_CATEGORIES = new Set([
+  'frontend',
+  'backend',
+  'database',
+  'automation',
+  'tools',
+  'aiTools'
+]);
+const PROTOTYPE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+const ARRAY_SECTION_CONFIG = {
+  projects: {
+    prefix: 'proj',
+    allowedFields: ['id', 'title', 'description', 'tags', 'image', 'githubLink', 'liveLink'],
+    arrayFields: ['tags'],
+    requiredOnAdd: ['title']
+  },
+  certificates: {
+    prefix: 'cert',
+    allowedFields: ['id', 'title', 'issuer', 'date', 'credentialId', 'credentialUrl', 'image', 'description'],
+    arrayFields: [],
+    requiredOnAdd: ['title']
+  },
+  awards: {
+    prefix: 'award',
+    allowedFields: ['id', 'title', 'issuer', 'date', 'year', 'description', 'credentialUrl', 'badges'],
+    arrayFields: ['badges'],
+    requiredOnAdd: ['title']
+  },
+  education: {
+    prefix: 'edu',
+    allowedFields: ['id', 'institution', 'degree', 'period', 'year', 'grade', 'score'],
+    arrayFields: [],
+    requiredOnAdd: ['degree', 'institution']
+  },
+  experience: {
+    prefix: 'exp',
+    allowedFields: ['id', 'role', 'company', 'period', 'description', 'highlights'],
+    arrayFields: ['highlights'],
+    requiredOnAdd: ['role', 'company']
+  }
+};
+
+const hasUnsafeKeys = (value) => {
+  if (!value || typeof value !== 'object') return false;
+  if (Array.isArray(value)) return value.some(hasUnsafeKeys);
+  for (const key of Object.keys(value)) {
+    if (key.startsWith('$') || key.includes('.') || PROTOTYPE_KEYS.has(key)) {
+      return true;
+    }
+    if (hasUnsafeKeys(value[key])) return true;
+  }
+  return false;
+};
+
+const timingSafeTokenMatch = (providedToken, expectedSecret) => {
+  if (typeof providedToken !== 'string' || typeof expectedSecret !== 'string') return false;
+  const a = Buffer.from(providedToken, 'utf8');
+  const b = Buffer.from(expectedSecret, 'utf8');
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+};
+
+const requireApprovalAuth = (req, res, next) => {
+  const secret = process.env.N8N_APPROVAL_SECRET;
+  if (!secret || !secret.trim()) {
+    return res.status(503).json({
+      success: false,
+      error: 'Approval endpoint is not configured on the server (missing N8N_APPROVAL_SECRET).'
+    });
+  }
+
+  const authHeader = req.headers.authorization || '';
+  if (!authHeader.startsWith('Bearer ')) {
+    return res.status(401).json({
+      success: false,
+      error: 'Unauthorized: Missing or malformed Bearer token.'
+    });
+  }
+
+  const token = authHeader.slice(7).trim();
+  if (!timingSafeTokenMatch(token, secret.trim())) {
+    return res.status(401).json({
+      success: false,
+      error: 'Unauthorized: Invalid approval token.'
+    });
+  }
+
+  next();
+};
+
+const normalizeString = (val) => (typeof val === 'string' ? val.trim() : '');
+
+const sanitizeStringArray = (val) => {
+  if (!Array.isArray(val)) return null;
+  return val
+    .map((item) => (typeof item === 'string' ? item.trim() : ''))
+    .filter(Boolean);
+};
+
+const buildWhitelistedItem = (rawData, config) => {
+  const clean = {};
+  for (const field of config.allowedFields) {
+    if (!Object.prototype.hasOwnProperty.call(rawData, field)) continue;
+    const val = rawData[field];
+    if (config.arrayFields.includes(field)) {
+      const arr = sanitizeStringArray(val);
+      if (arr === null) {
+        return { error: `Field "${field}" must be an array of strings.` };
+      }
+      clean[field] = arr;
+    } else if (val !== undefined && val !== null) {
+      if (typeof val !== 'string') {
+        return { error: `Field "${field}" must be a string.` };
+      }
+      clean[field] = val.trim();
+    }
+  }
+  return { item: clean };
+};
+
+const isDuplicateArrayItem = (section, existingList, candidate) => {
+  const norm = (v) => normalizeString(v).toLowerCase();
+  return existingList.some((existing) => {
+    if (candidate.id && existing.id && existing.id === candidate.id) return true;
+    if (section === 'projects' || section === 'certificates' || section === 'awards') {
+      return norm(existing.title) && norm(existing.title) === norm(candidate.title);
+    }
+    if (section === 'education') {
+      return (
+        norm(existing.degree) &&
+        norm(existing.institution) &&
+        norm(existing.degree) === norm(candidate.degree) &&
+        norm(existing.institution) === norm(candidate.institution)
+      );
+    }
+    if (section === 'experience') {
+      return (
+        norm(existing.role) &&
+        norm(existing.company) &&
+        norm(existing.role) === norm(candidate.role) &&
+        norm(existing.company) === norm(candidate.company) &&
+        norm(existing.period) === norm(candidate.period)
+      );
+    }
+    return false;
+  });
+};
+
+// POST /api/portfolio/approve - Secure Telegram + n8n approval-gated portfolio updates
+router.post('/approve', requireApprovalAuth, async (req, res) => {
+  try {
+    if (mongoose.connection.readyState !== 1) {
+      return res.status(503).json({
+        success: false,
+        error: 'MongoDB is disconnected. Update aborted; no changes were saved.'
+      });
+    }
+
+    const body = req.body;
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return res.status(400).json({
+        success: false,
+        error: 'Request body must be a JSON object.'
+      });
+    }
+
+    if (hasUnsafeKeys(body)) {
+      return res.status(400).json({
+        success: false,
+        error: 'Invalid payload: MongoDB operators ($...) and dotted/prototype keys are not allowed.'
+      });
+    }
+
+    const operation = typeof body.operation === 'string' ? body.operation.trim().toUpperCase() : '';
+    const section = typeof body.section === 'string' ? body.section.trim() : '';
+    const rawData = body.data;
+
+    if (!ALLOWED_OPERATIONS.has(operation)) {
+      return res.status(400).json({
+        success: false,
+        error: 'Invalid operation. Allowed operations: ADD, UPDATE, DELETE.'
+      });
+    }
+
+    if (!ALLOWED_SECTIONS.has(section)) {
+      return res.status(400).json({
+        success: false,
+        error: `Invalid section "${section}". Allowed sections: ${Array.from(ALLOWED_SECTIONS).join(', ')}.`
+      });
+    }
+
+    if (!rawData || typeof rawData !== 'object' || Array.isArray(rawData)) {
+      return res.status(400).json({
+        success: false,
+        error: 'Field "data" must be a non-null JSON object.'
+      });
+    }
+
+    const portfolio = await Portfolio.findOne();
+    if (!portfolio) {
+      return res.status(404).json({
+        success: false,
+        error: 'Portfolio document not found in MongoDB.'
+      });
+    }
+
+    let responseData = null;
+    let markPath = section;
+
+    // 1. Array-based sections: projects, certificates, awards, education, experience
+    if (Object.prototype.hasOwnProperty.call(ARRAY_SECTION_CONFIG, section)) {
+      const config = ARRAY_SECTION_CONFIG[section];
+      let targetList;
+
+      if (section === 'education' || section === 'experience') {
+        if (!portfolio.about) portfolio.about = { bio: '', education: [], experience: [] };
+        if (!Array.isArray(portfolio.about[section])) portfolio.about[section] = [];
+        targetList = portfolio.about[section];
+        markPath = 'about';
+      } else {
+        if (!Array.isArray(portfolio[section])) portfolio[section] = [];
+        targetList = portfolio[section];
+      }
+
+      if (operation === 'ADD') {
+        const { item, error } = buildWhitelistedItem(rawData, config);
+        if (error) return res.status(400).json({ success: false, error });
+
+        for (const reqField of config.requiredOnAdd) {
+          if (!item[reqField]) {
+            return res.status(400).json({
+              success: false,
+              error: `Missing required field "${reqField}" for ${section} ADD.`
+            });
+          }
+        }
+
+        if (!item.id) {
+          item.id = `${config.prefix}-${crypto.randomUUID().slice(0, 8)}`;
+        }
+
+        if (isDuplicateArrayItem(section, targetList, item)) {
+          return res.status(409).json({
+            success: false,
+            error: `Duplicate entry detected in ${section}. Item already exists.`
+          });
+        }
+
+        targetList.push(item);
+        responseData = item;
+      } else if (operation === 'UPDATE') {
+        const itemId = normalizeString(rawData.id || body.id);
+        if (!itemId) {
+          return res.status(400).json({
+            success: false,
+            error: `Item "id" is required to UPDATE in ${section}.`
+          });
+        }
+
+        const idx = targetList.findIndex((entry) => entry && entry.id === itemId);
+        if (idx === -1) {
+          return res.status(404).json({
+            success: false,
+            error: `Item with id "${itemId}" not found in ${section}.`
+          });
+        }
+
+        const { item: patch, error } = buildWhitelistedItem(rawData, config);
+        if (error) return res.status(400).json({ success: false, error });
+        delete patch.id;
+
+        if (Object.keys(patch).length === 0) {
+          return res.status(400).json({
+            success: false,
+            error: 'No valid updatable fields provided for UPDATE.'
+          });
+        }
+
+        const existingObj = typeof targetList[idx].toObject === 'function'
+          ? targetList[idx].toObject()
+          : { ...targetList[idx] };
+        const updatedItem = { ...existingObj, ...patch, id: itemId };
+        targetList[idx] = updatedItem;
+        responseData = updatedItem;
+      } else if (operation === 'DELETE') {
+        const itemId = normalizeString(rawData.id || body.id);
+        if (!itemId) {
+          return res.status(400).json({
+            success: false,
+            error: `Item "id" is required to DELETE from ${section}.`
+          });
+        }
+
+        const idx = targetList.findIndex((entry) => entry && entry.id === itemId);
+        if (idx === -1) {
+          return res.status(404).json({
+            success: false,
+            error: `Item with id "${itemId}" not found in ${section}.`
+          });
+        }
+
+        const [removed] = targetList.splice(idx, 1);
+        responseData = removed;
+      }
+    }
+
+    // 2. Skills section: category-scoped ADD / UPDATE / DELETE
+    else if (section === 'skills') {
+      const category = normalizeString(rawData.category);
+      if (!SKILL_CATEGORIES.has(category)) {
+        return res.status(400).json({
+          success: false,
+          error: `Invalid skill category "${category}". Allowed: ${Array.from(SKILL_CATEGORIES).join(', ')}.`
+        });
+      }
+
+      if (!portfolio.skills) {
+        portfolio.skills = { frontend: [], backend: [], database: [], automation: [], tools: [], aiTools: [] };
+      }
+      if (!Array.isArray(portfolio.skills[category])) {
+        portfolio.skills[category] = [];
+      }
+
+      const list = portfolio.skills[category];
+
+      if (operation === 'ADD') {
+        const rawList = Array.isArray(rawData.skills)
+          ? rawData.skills
+          : Array.isArray(rawData.values)
+            ? rawData.values
+            : rawData.skill || rawData.value
+              ? [rawData.skill || rawData.value]
+              : [];
+
+        const toAdd = sanitizeStringArray(rawList) || [];
+        if (toAdd.length === 0) {
+          return res.status(400).json({
+            success: false,
+            error: 'Provide "skill" (string) or "skills" (non-empty string array) to ADD.'
+          });
+        }
+
+        const existingLower = new Set(list.map((s) => s.toLowerCase()));
+        const added = [];
+        for (const s of toAdd) {
+          if (!existingLower.has(s.toLowerCase())) {
+            list.push(s);
+            existingLower.add(s.toLowerCase());
+            added.push(s);
+          }
+        }
+
+        if (added.length === 0) {
+          return res.status(409).json({
+            success: false,
+            error: `Skill(s) already exist in "${category}".`
+          });
+        }
+
+        responseData = { category, added, skills: list };
+      } else if (operation === 'UPDATE') {
+        const oldSkill = normalizeString(rawData.oldSkill || rawData.from);
+        const newSkill = normalizeString(rawData.newSkill || rawData.to);
+        if (!oldSkill || !newSkill) {
+          return res.status(400).json({
+            success: false,
+            error: 'Fields "oldSkill" and "newSkill" are required to UPDATE a skill.'
+          });
+        }
+
+        const idx = list.findIndex((s) => s.toLowerCase() === oldSkill.toLowerCase());
+        if (idx === -1) {
+          return res.status(404).json({
+            success: false,
+            error: `Skill "${oldSkill}" not found in "${category}".`
+          });
+        }
+
+        list[idx] = newSkill;
+        responseData = { category, updated: { from: oldSkill, to: newSkill }, skills: list };
+      } else if (operation === 'DELETE') {
+        const rawList = Array.isArray(rawData.skills)
+          ? rawData.skills
+          : Array.isArray(rawData.values)
+            ? rawData.values
+            : rawData.skill || rawData.value
+              ? [rawData.skill || rawData.value]
+              : [];
+
+        const toRemove = (sanitizeStringArray(rawList) || []).map((s) => s.toLowerCase());
+        if (toRemove.length === 0) {
+          return res.status(400).json({
+            success: false,
+            error: 'Provide "skill" (string) or "skills" (non-empty string array) to DELETE.'
+          });
+        }
+
+        const removeSet = new Set(toRemove);
+        const beforeLen = list.length;
+        const filtered = list.filter((s) => !removeSet.has(s.toLowerCase()));
+
+        if (filtered.length === beforeLen) {
+          return res.status(404).json({
+            success: false,
+            error: `Matching skill(s) not found in "${category}".`
+          });
+        }
+
+        portfolio.skills[category] = filtered;
+        responseData = { category, removed: toRemove, skills: filtered };
+      }
+    }
+
+    // 3. Profile section: partial UPDATE of explicitly supplied fields only
+    else if (section === 'profile') {
+      if (operation !== 'UPDATE') {
+        return res.status(400).json({
+          success: false,
+          error: 'Section "profile" only supports operation UPDATE.'
+        });
+      }
+
+      if (!portfolio.profile) portfolio.profile = {};
+      const allowedProfileFields = ['name', 'role', 'tagline', 'photo', 'resumeUrl', 'resumeFileName'];
+      const allowedSocialFields = ['github', 'linkedin', 'email', 'phone', 'location'];
+      let changed = false;
+
+      for (const field of allowedProfileFields) {
+        if (Object.prototype.hasOwnProperty.call(rawData, field)) {
+          if (typeof rawData[field] !== 'string') {
+            return res.status(400).json({ success: false, error: `Profile field "${field}" must be a string.` });
+          }
+          portfolio.profile[field] = rawData[field].trim();
+          changed = true;
+        }
+      }
+
+      if (Object.prototype.hasOwnProperty.call(rawData, 'socials')) {
+        if (!rawData.socials || typeof rawData.socials !== 'object' || Array.isArray(rawData.socials)) {
+          return res.status(400).json({ success: false, error: 'Profile "socials" must be an object.' });
+        }
+        if (!portfolio.profile.socials) portfolio.profile.socials = {};
+        for (const sField of allowedSocialFields) {
+          if (Object.prototype.hasOwnProperty.call(rawData.socials, sField)) {
+            if (typeof rawData.socials[sField] !== 'string') {
+              return res.status(400).json({ success: false, error: `Social field "${sField}" must be a string.` });
+            }
+            portfolio.profile.socials[sField] = rawData.socials[sField].trim();
+            changed = true;
+          }
+        }
+      }
+
+      if (!changed) {
+        return res.status(400).json({
+          success: false,
+          error: 'No valid profile fields supplied for UPDATE.'
+        });
+      }
+
+      responseData = portfolio.profile;
+    }
+
+    // 4. About section: partial UPDATE of explicitly supplied fields (bio)
+    else if (section === 'about') {
+      if (operation !== 'UPDATE') {
+        return res.status(400).json({
+          success: false,
+          error: 'Section "about" only supports operation UPDATE (use section "education" or "experience" for timeline items).'
+        });
+      }
+
+      if (!Object.prototype.hasOwnProperty.call(rawData, 'bio') || typeof rawData.bio !== 'string') {
+        return res.status(400).json({
+          success: false,
+          error: 'Field "data.bio" (string) is required to UPDATE about.'
+        });
+      }
+
+      if (!portfolio.about) portfolio.about = { bio: '', education: [], experience: [] };
+      portfolio.about.bio = rawData.bio.trim();
+      responseData = { bio: portfolio.about.bio };
+    }
+
+    portfolio.markModified(markPath);
+    await portfolio.validate();
+    const savedDoc = await portfolio.save();
+
+    // Sync local backup JSON after MongoDB succeeds (non-fatal on read-only FS)
+    try {
+      fs.writeFileSync(localDataPath, JSON.stringify(savedDoc, null, 2));
+    } catch (e) {
+      console.warn('Local file backup sync skipped:', e.message);
+    }
+
+    return res.status(operation === 'ADD' ? 201 : 200).json({
+      success: true,
+      operation,
+      section,
+      message: `${section} ${operation} applied and saved to MongoDB.`,
+      data: responseData
+    });
+  } catch (error) {
+    console.error('Error in POST /api/portfolio/approve:', error);
+    return res.status(500).json({
+      success: false,
+      error: error.message || 'Server error applying approved portfolio update.'
+    });
+  }
 });
 
 // POST submit contact message to MongoDB Atlas & backup file
