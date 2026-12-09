@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { 
   User, GraduationCap, Briefcase, Code, FolderGit, Lock, Save, Plus, Trash2, 
@@ -120,11 +120,13 @@ const AdminPanel = ({ data, onUpdate }) => {
     setIsLoadingMessages(false);
   };
 
-  const handleDeleteMsg = async (msgId) => {
+  const handleDeleteMsg = (msgId) => {
     if (window.confirm('Delete this message?')) {
-      await deleteContactMessage(msgId);
       setMessages(prev => prev.filter(m => m._id !== msgId && m.id !== msgId));
-      triggerSuccessAlert('Message deleted.');
+      triggerSuccessAlert('Message deleted!');
+      deleteContactMessage(msgId).catch((err) => {
+        triggerErrorAlert('Failed to sync delete: ' + (err?.message || 'Unknown error'));
+      });
     }
   };
 
@@ -182,16 +184,35 @@ const AdminPanel = ({ data, onUpdate }) => {
     triggerSuccessAlert('Admin passcode changed successfully!');
   };
 
+  const toastTimerRef = useRef(null);
+
   const triggerSuccessAlert = (msg) => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     setErrorAlert('');
     setSavedSuccess(msg);
-    setTimeout(() => setSavedSuccess(''), 3500);
+    toastTimerRef.current = setTimeout(() => setSavedSuccess(''), 3500);
   };
 
   const triggerErrorAlert = (msg) => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     setSavedSuccess('');
     setErrorAlert(msg);
-    setTimeout(() => setErrorAlert(''), 4000);
+    toastTimerRef.current = setTimeout(() => setErrorAlert(''), 4000);
+  };
+
+  // Apply UI update & notification immediately, then persist to DB cleanly
+  const commitPortfolioUpdate = (updatedPayload, successMsg) => {
+    onUpdate(updatedPayload);
+    triggerSuccessAlert(successMsg);
+    savePortfolioToDB(updatedPayload)
+      .then((saved) => {
+        if (saved && saved.profile) {
+          onUpdate(saved);
+        }
+      })
+      .catch((err) => {
+        triggerErrorAlert('DB sync warning: ' + (err?.message || 'Saved locally'));
+      });
   };
 
   const handleSaveAllToDB = async () => {
@@ -263,12 +284,13 @@ const AdminPanel = ({ data, onUpdate }) => {
     const file = e.target.files[0];
     if (file) {
       if (file.size > 1024 * 1024) {
-        alert("Image is too large! Please choose an image smaller than 1MB to avoid LocalStorage limits.");
+        triggerErrorAlert('Image is too large! Please choose an image smaller than 1MB.');
         return;
       }
       const reader = new FileReader();
       reader.onloadend = () => {
         setProfileForm(prev => ({ ...prev, photo: reader.result }));
+        triggerSuccessAlert('Profile photo selected! Click Save Changes to apply.');
       };
       reader.readAsDataURL(file);
     }
@@ -278,11 +300,11 @@ const AdminPanel = ({ data, onUpdate }) => {
     const file = e.target.files[0];
     if (file) {
       if (file.size > 5 * 1024 * 1024) {
-        alert("PDF is too large! Please choose a file smaller than 5MB.");
+        triggerErrorAlert('PDF is too large! Please choose a file smaller than 5MB.');
         return;
       }
       const reader = new FileReader();
-      reader.onloadend = async () => {
+      reader.onloadend = () => {
         const nextResumeUrl = reader.result;
         const nextFileName = file.name;
         setProfileForm(prev => ({
@@ -298,9 +320,7 @@ const AdminPanel = ({ data, onUpdate }) => {
             resumeFileName: nextFileName
           }
         };
-        const saved = await savePortfolioToDB(updated);
-        onUpdate(saved);
-        triggerSuccessAlert(`Resume "${nextFileName}" uploaded & saved to DB!`);
+        commitPortfolioUpdate(updated, `Resume "${nextFileName}" uploaded & saved!`);
       };
       reader.readAsDataURL(file);
     }
@@ -310,12 +330,13 @@ const AdminPanel = ({ data, onUpdate }) => {
     const file = e.target.files[0];
     if (file) {
       if (file.size > 1024 * 1024) {
-        alert("Image is too large! Please choose an image smaller than 1MB to avoid LocalStorage limits.");
+        triggerErrorAlert('Image is too large! Please choose an image smaller than 1MB.');
         return;
       }
       const reader = new FileReader();
       reader.onloadend = () => {
         setProjForm(prev => ({ ...prev, image: reader.result }));
+        triggerSuccessAlert('Project image loaded! Click Save Project to save.');
       };
       reader.readAsDataURL(file);
     }
@@ -355,9 +376,7 @@ const AdminPanel = ({ data, onUpdate }) => {
         bio: bio || ''
       }
     };
-    const saved = await savePortfolioData(updated);
-    onUpdate(saved);
-    triggerSuccessAlert('Profile details updated & saved to DB!');
+    commitPortfolioUpdate(updated, 'Profile details updated & saved!');
   };
 
   // Education management
@@ -388,13 +407,14 @@ const AdminPanel = ({ data, onUpdate }) => {
       ...data,
       about: { ...(data.about || {}), education: updatedEdu }
     };
-    const saved = await savePortfolioToDB(updated);
-    onUpdate(saved);
     setShowEduModal(false);
-    triggerSuccessAlert(eduEditItem ? 'Education item updated in DB!' : 'Education item added to DB!');
+    commitPortfolioUpdate(
+      updated,
+      eduEditItem ? 'Education updated & saved!' : 'Education added & saved!'
+    );
   };
 
-  const handleDeleteEdu = async (id) => {
+  const handleDeleteEdu = (id) => {
     if (window.confirm('Are you sure you want to delete this education record?')) {
       const currentEdu = data.about?.education || [];
       const updatedEdu = currentEdu.filter(item => (item.id || item._id) !== id);
@@ -402,9 +422,7 @@ const AdminPanel = ({ data, onUpdate }) => {
         ...data,
         about: { ...(data.about || {}), education: updatedEdu }
       };
-      const saved = await savePortfolioToDB(updated);
-      onUpdate(saved);
-      triggerSuccessAlert('Education item deleted from DB.');
+      commitPortfolioUpdate(updated, 'Education record deleted!');
     }
   };
 
@@ -436,13 +454,14 @@ const AdminPanel = ({ data, onUpdate }) => {
       ...data,
       about: { ...(data.about || {}), experience: updatedExp }
     };
-    const saved = await savePortfolioToDB(updated);
-    onUpdate(saved);
     setShowExpModal(false);
-    triggerSuccessAlert(expEditItem ? 'Experience item updated in DB!' : 'Experience item added to DB!');
+    commitPortfolioUpdate(
+      updated,
+      expEditItem ? 'Experience updated & saved!' : 'Experience added & saved!'
+    );
   };
 
-  const handleDeleteExp = async (id) => {
+  const handleDeleteExp = (id) => {
     if (window.confirm('Are you sure you want to delete this experience record?')) {
       const currentExp = data.about?.experience || [];
       const updatedExp = currentExp.filter(item => (item.id || item._id) !== id);
@@ -450,20 +469,18 @@ const AdminPanel = ({ data, onUpdate }) => {
         ...data,
         about: { ...(data.about || {}), experience: updatedExp }
       };
-      const saved = await savePortfolioToDB(updated);
-      onUpdate(saved);
-      triggerSuccessAlert('Experience item deleted from DB.');
+      commitPortfolioUpdate(updated, 'Experience record deleted!');
     }
   };
 
   // Skills management
-  const handleAddSkillTag = async (category) => {
+  const handleAddSkillTag = (category) => {
     const text = (newSkillText[category] || '').trim();
     if (!text) return;
 
     const categoryList = skillsForm[category] || [];
-    if (categoryList.includes(text)) {
-      alert('Skill tag already exists in this category!');
+    if (categoryList.some(s => s.toLowerCase() === text.toLowerCase())) {
+      triggerErrorAlert(`"${text}" already exists in this category!`);
       return;
     }
 
@@ -475,12 +492,10 @@ const AdminPanel = ({ data, onUpdate }) => {
     setNewSkillText(prev => ({ ...prev, [category]: '' }));
 
     const updated = { ...data, skills: updatedSkills };
-    const saved = await savePortfolioData(updated);
-    onUpdate(saved);
-    triggerSuccessAlert(`Added "${text}" tag!`);
+    commitPortfolioUpdate(updated, `Added "${text}" & saved!`);
   };
 
-  const handleRemoveSkillTag = async (category, tagIndex) => {
+  const handleRemoveSkillTag = (category, tagIndex) => {
     const categoryList = skillsForm[category] || [];
     const updatedSkills = {
       ...skillsForm,
@@ -489,9 +504,7 @@ const AdminPanel = ({ data, onUpdate }) => {
     setSkillsForm(updatedSkills);
 
     const updated = { ...data, skills: updatedSkills };
-    const saved = await savePortfolioData(updated);
-    onUpdate(saved);
-    triggerSuccessAlert('Skill tag removed.');
+    commitPortfolioUpdate(updated, 'Skill tag removed & saved!');
   };
 
   // Projects management
@@ -535,22 +548,21 @@ const AdminPanel = ({ data, onUpdate }) => {
       ...data,
       projects: updatedProj
     };
-    const saved = await savePortfolioData(updated);
-    onUpdate(saved);
     setShowProjModal(false);
-    triggerSuccessAlert(projEditItem ? 'Project details updated in DB!' : 'New project added to DB!');
+    commitPortfolioUpdate(
+      updated,
+      projEditItem ? 'Project updated & saved!' : 'New project added & saved!'
+    );
   };
 
-  const handleDeleteProj = async (id) => {
+  const handleDeleteProj = (id) => {
     if (window.confirm('Are you sure you want to delete this project?')) {
       const updatedProj = (data.projects || []).filter(item => (item.id || item._id) !== id);
       const updated = {
         ...data,
         projects: updatedProj
       };
-      const saved = await savePortfolioData(updated);
-      onUpdate(saved);
-      triggerSuccessAlert('Project removed from DB.');
+      commitPortfolioUpdate(updated, 'Project deleted!');
     }
   };
 
@@ -581,22 +593,21 @@ const AdminPanel = ({ data, onUpdate }) => {
       ...data,
       awards: updatedAward
     };
-    const saved = await savePortfolioData(updated);
-    onUpdate(saved);
     setShowAwardModal(false);
-    triggerSuccessAlert(awardEditItem ? 'Award entry updated in DB!' : 'Award entry added to DB!');
+    commitPortfolioUpdate(
+      updated,
+      awardEditItem ? 'Award updated & saved!' : 'Award added & saved!'
+    );
   };
 
-  const handleDeleteAward = async (id) => {
+  const handleDeleteAward = (id) => {
     if (window.confirm('Are you sure you want to delete this award record?')) {
       const updatedAward = (data.awards || []).filter(item => (item.id || item._id) !== id);
       const updated = {
         ...data,
         awards: updatedAward
       };
-      const saved = await savePortfolioData(updated);
-      onUpdate(saved);
-      triggerSuccessAlert('Award entry deleted from DB.');
+      commitPortfolioUpdate(updated, 'Award deleted!');
     }
   };
 
@@ -621,12 +632,13 @@ const AdminPanel = ({ data, onUpdate }) => {
     const file = e.target.files[0];
     if (file) {
       if (file.size > 1024 * 1024) {
-        alert("Image is too large! Please choose an image smaller than 1MB.");
+        triggerErrorAlert('Image is too large! Please choose an image smaller than 1MB.');
         return;
       }
       const reader = new FileReader();
       reader.onloadend = () => {
         setCertForm(prev => ({ ...prev, image: reader.result }));
+        triggerSuccessAlert('Certificate image loaded! Click Save Certificate.');
       };
       reader.readAsDataURL(file);
     }
@@ -647,22 +659,21 @@ const AdminPanel = ({ data, onUpdate }) => {
       ...data,
       certificates: updatedCerts
     };
-    const saved = await savePortfolioData(updated);
-    onUpdate(saved);
     setShowCertModal(false);
-    triggerSuccessAlert(certEditItem ? 'Certificate updated in DB!' : 'Certificate added to DB!');
+    commitPortfolioUpdate(
+      updated,
+      certEditItem ? 'Certificate updated & saved!' : 'Certificate added & saved!'
+    );
   };
 
-  const handleDeleteCert = async (id) => {
+  const handleDeleteCert = (id) => {
     if (window.confirm('Are you sure you want to delete this certificate?')) {
       const updatedCerts = (data.certificates || []).filter(item => (item.id || item._id) !== id);
       const updated = {
         ...data,
         certificates: updatedCerts
       };
-      const saved = await savePortfolioData(updated);
-      onUpdate(saved);
-      triggerSuccessAlert('Certificate deleted from DB.');
+      commitPortfolioUpdate(updated, 'Certificate deleted!');
     }
   };
 
@@ -1873,7 +1884,7 @@ const AdminPanel = ({ data, onUpdate }) => {
       )}
       {/* Floating Toast Notification for Save / Delete */}
       {(savedSuccess || errorAlert) && (
-        <div className={`admin-floating-toast ${errorAlert ? 'error' : 'success'}`}>
+        <div role="status" aria-live="polite" className={`admin-floating-toast ${errorAlert ? 'error' : 'success'}`}>
           {errorAlert ? <AlertCircle size={18} /> : <CheckCircle size={18} />}
           <span>{errorAlert || savedSuccess}</span>
         </div>
